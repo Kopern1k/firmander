@@ -93,9 +93,9 @@ def test_no_implicit_zero_or_unsafe_yaml(sandbox):
 def test_roundtrip_preserves_strings_and_disallow_reinit(runner, sandbox):
     a = make_company(runner, sandbox)
     doc = read_yaml(a / "company.yaml")
-    doc["company"]["identifiers"]["company_id"] = "00123456"
+    doc["company"]["identifiers"]["company_id"] = "00123455"
     write_yaml(a / "company.yaml", doc)
-    assert read_yaml(a / "company.yaml")["company"]["identifiers"]["company_id"] == "00123456"
+    assert read_yaml(a / "company.yaml")["company"]["identifiers"]["company_id"] == "00123455"
     from firmander.cli.main import app
     assert runner.invoke(app, ["init", "--company", "sro", "--name", "Again",
                                "--non-interactive"]).exit_code != 0

@@ -188,3 +188,19 @@ See `docs/` for architecture and contracts.
 ## License
 
 Apache-2.0. Third-party dependencies have their own licenses.
+
+### Offline company field validation
+
+On first interactive `init`, Firmander asks for the **country first** (default
+`SK`) and validates identifiers, postal code, IBAN and BIC as they are typed.
+Invalid entries are requested again without discarding earlier answers.
+For Slovak IČO a check digit is verified; DIČ and IČ DPH receive offline format
+checks only. This does not validate an actual business registration or VAT status.
+Language is controlled by `--lang`, not by the company country:
+
+```bash
+firmander --lang sk init --company moja_sro
+firmander --lang en init --company firma_de --country DE
+```
+
+See `docs/CLI.md` for validation scope and test instructions.

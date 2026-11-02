@@ -38,3 +38,34 @@ Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, 
 **Not available:** `invoice new`, `invoice issue`, `invoice preview`, `peppol sync`, `accounting export`, `stats vat`. See roadmap in README.
 
 If init identifies an existing company, interactive mode asks: edit, unregister (data kept), or cancel. `--non-interactive` rejects duplicates.
+
+## Company onboarding and field validation
+
+Country is the first interactive question (default `SK`), unless supplied with
+`--country SK`.  The command language is selected independently from the company
+country:
+
+```bash
+firmander --lang sk init --company moja_sro
+firmander --lang en init --company firma_de --country DE
+firmander --lang sk company list
+```
+
+`--lang auto` uses the system's `LC_ALL`, `LC_MESSAGES` or `LANG` locale,
+falling back to English when no message catalog is available.  To check
+translations irrespective of the machine's locale, always pass `--lang sk`.
+
+For interactive onboarding, an invalid entry prints a concise error immediately
+and repeats the *same question*. No existing company is written until all fields
+validate. The `--from` YAML/JSON and `--non-interactive` paths use the same core
+validators and fail without writing on an invalid value. Empty optional IDs and
+bank details are permitted; completeness is separately reported by
+`firmander --company ID company validate`.
+
+Validation available offline for **SK**: IČO (8 digits and weighted check digit),
+DIČ (10 digits, format only), IČ DPH (`SK` + 10 digits, format only),
+PSČ (5 digits), IBAN (ISO MOD 97 and country length), BIC/SWIFT (8/11 characters).
+For other countries the company identifiers have no country-specific validators
+yet; IBAN/BIC can still be validated. Passing checks cannot prove the business
+exists, owns the bank account, or is currently registered for VAT. VIES and SK
+registry lookups are separate future online validation features.

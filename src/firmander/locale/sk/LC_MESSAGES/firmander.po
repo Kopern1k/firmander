@@ -81,3 +81,57 @@ msgstr "Vyberte: [a] pripojiť existujúce, [e] upraviť existujúce, [c] zruši
 
 msgid "Existing company attached."
 msgstr "Existujúca firma bola pripojená."
+
+msgid "Country (ISO code)"
+msgstr "Krajina (ISO kód)"
+
+msgid "Country must be a two-letter ISO code."
+msgstr "Krajina musí byť dvojpísmenový ISO kód."
+
+msgid "Company ID (IČO)"
+msgstr "IČO"
+
+msgid "Tax ID (DIČ)"
+msgstr "DIČ"
+
+msgid "VAT ID (IČ DPH)"
+msgstr "IČ DPH"
+
+msgid "Company ID"
+msgstr "Identifikačné číslo firmy"
+
+msgid "Tax ID"
+msgstr "Daňové identifikačné číslo"
+
+msgid "VAT ID"
+msgstr "Identifikačné číslo pre DPH"
+
+msgid "Please try again."
+msgstr "Skúste to znova."
+
+msgid "Slovak IČO must contain exactly 8 digits"
+msgstr "Slovenské IČO musí obsahovať presne 8 číslic"
+
+msgid "Slovak IČO has an invalid check digit"
+msgstr "Slovenské IČO má nesprávnu kontrolnú číslicu"
+
+msgid "Slovak DIČ must contain exactly 10 digits"
+msgstr "Slovenské DIČ musí obsahovať presne 10 číslic"
+
+msgid "Slovak IČ DPH must have form SK + 10 digits"
+msgstr "Slovenské IČ DPH musí mať tvar SK + 10 číslic"
+
+msgid "Slovak postal code must contain 5 digits (e.g. 81108)"
+msgstr "Slovenské PSČ musí obsahovať 5 číslic (napr. 81108)"
+
+msgid "IBAN must contain a country code, check digits and account number"
+msgstr "IBAN musí obsahovať kód krajiny, kontrolné číslice a číslo účtu"
+
+msgid "IBAN check digits are invalid (MOD 97)"
+msgstr "Nesprávne kontrolné číslice IBAN (MOD 97)"
+
+msgid "Slovak IBAN bank/account section must contain digits"
+msgstr "Časť banky a účtu slovenského IBAN musí obsahovať číslice"
+
+msgid "BIC/SWIFT must contain 8 or 11 valid characters"
+msgstr "BIC/SWIFT musí obsahovať 8 alebo 11 platných znakov"

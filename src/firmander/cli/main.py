@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 from pathlib import Path
 import shlex
@@ -35,6 +36,10 @@ from firmander.core.serialization import load_document
 from firmander.core.services.company import create_company
 from firmander.core.services.customer import create_customer
 from firmander.core.validation import check_company, check_customer, validate_id
+from firmander.core.identifiers import (
+    validate_ico, validate_dic, validate_vat_id, validate_iban, validate_bic,
+    validate_postal_code,
+)
 from .i18n import configure, tr
 
 app = typer.Typer(no_args_is_help=True, help="Firmander: local-first business toolkit")
@@ -61,6 +66,31 @@ def app_options(
     ctx.obj = {"company": company, "data_dir": data_dir}
     if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
+
+
+def localized_error(exc: FirmanderError) -> str:
+    """Translate the diagnostic while keeping a stable error code/location."""
+    message = str(exc)
+    match = re.fullmatch(r"(.*?): Value error, [A-Z_]+: (.*)", message)
+    if match:
+        return f"{match.group(1)}: {tr(match.group(2))}"
+    return tr(message)
+
+
+def prompt_validated(label: str, validator, *, allow_empty: bool = True) -> str | None:
+    """Validate after EACH answer and ask again rather than restarting init.
+
+    Validation lives in core; this is presentation logic only.
+    """
+    while True:
+        raw = typer.prompt(label, default="", show_default=False).strip()
+        if not raw and allow_empty:
+            return None
+        try:
+            return validator(raw)
+        except FirmanderError as exc:
+            typer.echo(f"ERROR [{exc.code}]: {localized_error(exc)}", err=True)
+            typer.echo(tr("Please try again."), err=True)
 
 
 def root_from(ctx: typer.Context) -> Path:
@@ -122,7 +152,7 @@ def init(
     company: str = typer.Option(..., "--company", help="Unique local alias"),
     data_dir: Optional[Path] = typer.Option(None, "--data-dir"),
     name: Optional[str] = typer.Option(None, "--name"),
-    country: str = typer.Option("SK", "--country"),
+    country: Optional[str] = typer.Option(None, "--country"),
     legal_form: str = typer.Option("sro", "--legal-form"),
     ico: Optional[str] = typer.Option(None, "--ico"),
     dic: Optional[str] = typer.Option(None, "--dic"),
@@ -152,7 +182,7 @@ def init(
     if from_file is not None:
         # Do not silently merge CLI flags and the external document: one source of truth.
         if any(v is not None for v in (name, ico, dic, vat_id, vat_payer, street,
-                                       city, postal_code, iban, bic)) or country != "SK" or legal_form != "sro":
+                                       city, postal_code, iban, bic)) or country is not None or legal_form != "sro":
             raise FirmanderError("INPUT_CONFLICT", "--from cannot be combined with company detail flags", 3)
         document = load_document(from_file, fmt=input_format)
         if not isinstance(document.get("company"), dict):
@@ -170,17 +200,39 @@ def init(
     if input_format != "auto":
         raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
     if not non_interactive:
+        if country is None:
+            while True:
+                proposed = typer.prompt(tr("Country (ISO code)"), default="SK").strip().upper()
+                if len(proposed) == 2 and proposed.isalpha() and proposed.isascii():
+                    country = proposed
+                    break
+                typer.echo(f"ERROR [COUNTRY_INVALID]: {tr('Country must be a two-letter ISO code.')}", err=True)
         name = name or typer.prompt(tr("Company name"))
-        ico = ico if ico is not None else typer.prompt("IČO", default="", show_default=False)
-        dic = dic if dic is not None else typer.prompt("DIČ", default="", show_default=False)
-        vat_id = vat_id if vat_id is not None else typer.prompt("IČ DPH", default="", show_default=False)
+        id_label = tr("Company ID (IČO)") if country == "SK" else tr("Company ID")
+        tax_label = tr("Tax ID (DIČ)") if country == "SK" else tr("Tax ID")
+        vat_label = tr("VAT ID (IČ DPH)") if country == "SK" else tr("VAT ID")
+        ico = ico if ico is not None else prompt_validated(
+            id_label, lambda v: validate_ico(v, country))
+        dic = dic if dic is not None else prompt_validated(
+            tax_label, lambda v: validate_dic(v, country))
+        vat_id = vat_id if vat_id is not None else prompt_validated(
+            vat_label, lambda v: validate_vat_id(v, country))
         street = street if street is not None else typer.prompt(tr("Street"), default="", show_default=False)
         city = city if city is not None else typer.prompt(tr("City"), default="", show_default=False)
-        postal_code = postal_code if postal_code is not None else typer.prompt(tr("Postal code"), default="", show_default=False)
-        iban = iban if iban is not None else typer.prompt("IBAN", default="", show_default=False)
-        bic = bic if bic is not None else (typer.prompt("BIC/SWIFT", default="", show_default=False) if iban else None)
+        postal_code = postal_code if postal_code is not None else prompt_validated(
+            tr("Postal code"), lambda v: validate_postal_code(v, country))
+        iban = iban if iban is not None else prompt_validated("IBAN", validate_iban)
+        bic = bic if bic is not None else (prompt_validated("BIC/SWIFT", validate_bic) if iban else None)
         if vat_payer is None:
             vat_payer = typer.confirm(tr("Is the company a VAT payer?"), default=bool(vat_id))
+    country = (country or "SK").upper()
+    # The same validators protect unattended CLI use; prompts cannot bypass them.
+    ico = validate_ico(ico, country)
+    dic = validate_dic(dic, country)
+    vat_id = validate_vat_id(vat_id, country)
+    postal_code = validate_postal_code(postal_code, country)
+    iban = validate_iban(iban)
+    bic = validate_bic(bic)
     if vat_payer is None:
         vat_payer = False
     if not name or not name.strip():
@@ -188,7 +240,6 @@ def init(
     if bic and not iban:
         raise FirmanderError("BANK_IBAN_REQUIRED", "BIC requires --iban", 3)
     root = intended_root
-    bic = bic.upper().replace(" ", "") if bic else None
     document = {
         "schema_version": 1,
         "company": {
@@ -474,7 +525,7 @@ def main() -> None:
     try:
         app(standalone_mode=False)
     except FirmanderError as exc:
-        typer.echo(f"ERROR [{exc.code}]: {tr(str(exc))}", err=True)
+        typer.echo(f"ERROR [{exc.code}]: {localized_error(exc)}", err=True)
         raise SystemExit(exc.exit_code) from exc
     except TyperClickException as exc:
         # A missing or malformed CLI argument is an ordinary user error,

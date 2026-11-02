@@ -6,9 +6,9 @@
     "country": "SK",
     "legal_form": "sro",
     "identifiers": {
-      "company_id": "12345678",
-      "tax_id": "1234567890",
-      "vat_id": "SK1234567890"
+      "company_id": "12345679",
+      "tax_id": "1234567990",
+      "vat_id": "SK1234567990"
     },
     "tax": {
       "vat_payer": true
@@ -23,7 +23,7 @@
       {
         "id": "primary",
         "currency": "EUR",
-        "iban": "SK0000000000000000000000",
+        "iban": "SK6807200002891987426353",
         "bic": "EXAMSKBX"
       }
     ]

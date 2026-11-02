@@ -13,7 +13,7 @@ from firmander.core.serialization import load_document, parse_document
 from firmander.core.storage import read_yaml
 
 
-def company_data(*, name="Example s.r.o.", company_id="sro", ico="00123456"):
+def company_data(*, name="Example s.r.o.", company_id="sro", ico="00123455"):
     return {
         "schema_version": 1,
         "company": {
@@ -21,10 +21,10 @@ def company_data(*, name="Example s.r.o.", company_id="sro", ico="00123456"):
             "name": name,
             "country": "SK",
             "legal_form": "sro",
-            "identifiers": {"company_id": ico, "tax_id": "0123456789", "vat_id": "SK0123456789"},
+            "identifiers": {"company_id": ico, "tax_id": "0123456799", "vat_id": "SK0123456799"},
             "tax": {"vat_payer": True},
             "address": {"street": "Hlavná 1", "city": "Trnava", "postal_code": "91701", "country": "SK"},
-            "bank_accounts": [{"id": "primary", "currency": "EUR", "iban": "SK00EXAMPLE",
+            "bank_accounts": [{"id": "primary", "currency": "EUR", "iban": "SK6807200002891987426353",
                                "bic": "TATRSKBX"}],
         },
         "invoicing": {"currency": "EUR", "language": "sk", "due_days": 14,
@@ -38,7 +38,7 @@ def customer_data(*, customer_id="acme"):
         "id": customer_id,
         "name": "ACME GmbH",
         "address": {"street": "Hauptstraße 1", "city": "Berlin", "postal_code": "10115", "country": "DE"},
-        "identifiers": {"company_id": None, "vat_id": "DE123456789"},
+        "identifiers": {"company_id": None, "vat_id": "DE123456799"},
         "defaults": {"currency": "EUR", "language": "de", "due_days": 30},
     }
 
@@ -146,7 +146,7 @@ def test_untrusted_yaml_tags_are_rejected():
 
 @pytest.mark.parametrize("modify", [
     lambda d: d["company"]["tax"].update(vat_payer="true"),
-    lambda d: d["company"]["identifiers"].update(company_id=12345678),
+    lambda d: d["company"]["identifiers"].update(company_id=12345679),
     lambda d: d["company"]["bank_accounts"][0].update(bic="INVALID"),
     lambda d: d["company"].update(typoed_field="ignored?"),
 ])

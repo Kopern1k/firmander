@@ -7,6 +7,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .identifiers import (
+    validate_bic, validate_dic, validate_iban, validate_ico,
+    validate_postal_code, validate_vat_id,
+)
+from .errors import FirmanderError
+
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -44,6 +50,14 @@ class Address(StrictModel):
     def valid_country(cls, value: str) -> str:
         return _country(value)
 
+    @model_validator(mode="after")
+    def country_postcode(self) -> "Address":
+        try:
+            self.postal_code = validate_postal_code(self.postal_code, self.country)
+        except FirmanderError as exc:
+            raise ValueError(f"{exc.code}: {exc}") from exc
+        return self
+
 
 class CompanyIdentifiers(StrictModel):
     company_id: str | None = None
@@ -79,9 +93,18 @@ class BankAccount(StrictModel):
     @field_validator("bic")
     @classmethod
     def valid_bic(cls, value: str | None) -> str | None:
-        if value is not None and not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?", value):
-            raise ValueError("BIC_INVALID: BIC must be 8 or 11 uppercase characters (ISO 9362)")
-        return value
+        try:
+            return validate_bic(value)
+        except FirmanderError as exc:
+            raise ValueError(f"{exc.code}: {exc}") from exc
+
+    @field_validator("iban")
+    @classmethod
+    def valid_iban(cls, value: str) -> str:
+        try:
+            return validate_iban(value) or ""
+        except FirmanderError as exc:
+            raise ValueError(f"{exc.code}: {exc}") from exc
 
     @model_validator(mode="after")
     def bic_with_iban(self) -> "BankAccount":
@@ -135,6 +158,16 @@ class Company(StrictModel):
     @classmethod
     def valid_country(cls, value: str) -> str:
         return _country(value)
+
+    @model_validator(mode="after")
+    def country_identifiers(self) -> "Company":
+        try:
+            self.identifiers.company_id = validate_ico(self.identifiers.company_id, self.country)
+            self.identifiers.tax_id = validate_dic(self.identifiers.tax_id, self.country)
+            self.identifiers.vat_id = validate_vat_id(self.identifiers.vat_id, self.country)
+        except FirmanderError as exc:
+            raise ValueError(f"{exc.code}: {exc}") from exc
+        return self
 
     @model_validator(mode="after")
     def unique_bank_accounts(self) -> "Company":

@@ -13,15 +13,15 @@ from conftest import make_company
 def test_noninteractive_vat_bic_preserved(runner, sandbox):
     result = runner.invoke(app, [
         "init", "--company", "firma1", "--name", "Foo s.r.o.",
-        "--ico", "12345678", "--dic", "1234567890",
-        "--vat-id", "SK1234567890", "--vat-payer",
-        "--iban", "SK0000000000000000000000", "--bic", "tatrskbxXXX",
+        "--ico", "12345679", "--dic", "1234567990",
+        "--vat-id", "SK1234567990", "--vat-payer",
+        "--iban", "SK6807200002891987426353", "--bic", "tatrskbxXXX",
         "--non-interactive",
     ])
     assert result.exit_code == 0, result.output
     doc = read_yaml(sandbox / "xdg-data" / "firmander" / "firma1" / "company.yaml")
     assert doc["company"]["tax"]["vat_payer"] is True
-    assert doc["company"]["identifiers"]["vat_id"] == "SK1234567890"
+    assert doc["company"]["identifiers"]["vat_id"] == "SK1234567990"
     assert doc["company"]["bank_accounts"][0]["bic"] == "TATRSKBXXXX"
 
 
@@ -37,10 +37,10 @@ def test_nonpayer_flag_stored_false(runner, sandbox):
 
 
 def test_interactive_vat_and_bic_prompts(runner, sandbox):
-    # name, IČO, DIČ, IČ DPH, street, city, post, IBAN, BIC, VAT confirmation
+    # country, name, IČO, DIČ, IČ DPH, street, city, post, IBAN, BIC, VAT confirmation
     result = runner.invoke(app, ["init", "--company", "firma1"], input=(
-        "Example s.r.o.\n12345678\n1234567890\nSK1234567890\n"
-        "Hlavna 1\nTrnava\n91701\nSK0000000000000000000000\nTATRSKBX\ny\n"
+        "SK\nExample s.r.o.\n12345679\n1234567990\nSK1234567990\n"
+        "Hlavna 1\nTrnava\n91701\nSK6807200002891987426353\nTATRSKBX\ny\n"
     ))
     assert result.exit_code == 0, result.output
     assert "BIC/SWIFT" in result.output
@@ -53,7 +53,7 @@ def test_interactive_vat_and_bic_prompts(runner, sandbox):
 def test_invalid_bic_never_creates_profile(runner, sandbox):
     result = runner.invoke(app, [
         "init", "--company", "firma1", "--name", "Foo",
-        "--iban", "SK0000000000000000000000", "--bic", "INVALID!",
+        "--iban", "SK6807200002891987426353", "--bic", "INVALID!",
         "--non-interactive",
     ])
     assert result.exit_code != 0
@@ -86,12 +86,12 @@ def test_duplicate_alias_noninteractive_preserves_documents(runner, sandbox):
 
 def test_duplicate_ico_different_alias_blocked(runner, sandbox):
     existing = runner.invoke(app, [
-        "init", "--company", "sro", "--name", "Foo s.r.o.", "--ico", "00123456",
+        "init", "--company", "sro", "--name", "Foo s.r.o.", "--ico", "00123455",
         "--non-interactive"
     ])
     assert existing.exit_code == 0, existing.output
     result = runner.invoke(app, [
-        "init", "--company", "other", "--name", "Other display name", "--ico", "00123456",
+        "init", "--company", "other", "--name", "Other display name", "--ico", "00123455",
         "--non-interactive"
     ])
     assert getattr(result.exception, "code", None) == "COMPANY_EXISTS"
@@ -109,11 +109,11 @@ def test_name_only_fallback_detects_duplicate(runner, sandbox):
 
 def test_same_ico_in_different_countries_allowed(runner, sandbox):
     assert runner.invoke(app, [
-        "init", "--company", "sk", "--name", "SK Company", "--ico", "00123456",
+        "init", "--company", "sk", "--name", "SK Company", "--ico", "00123455",
         "--country", "SK", "--non-interactive"
     ]).exit_code == 0
     assert runner.invoke(app, [
-        "init", "--company", "cz", "--name", "CZ Company", "--ico", "00123456",
+        "init", "--company", "cz", "--name", "CZ Company", "--ico", "00123455",
         "--country", "CZ", "--non-interactive"
     ]).exit_code == 0
 
@@ -167,13 +167,13 @@ def test_edit_via_duplicate_prompt(runner, sandbox, monkeypatch):
 
 
 def test_edit_cannot_duplicate_other_ico(runner, sandbox, monkeypatch):
-    for alias, ico in (("sro", "00123456"), ("sro2", "87654321")):
+    for alias, ico in (("sro", "00123455"), ("sro2", "87654326")):
         assert runner.invoke(app, ["init", "--company", alias, "--name", alias,
                                    "--ico", ico, "--non-interactive"]).exit_code == 0
     def fake_run(cmd, check):
         path = __import__("pathlib").Path(cmd[-1])
         doc = read_yaml(path)
-        doc["company"]["identifiers"]["company_id"] = "00123456"
+        doc["company"]["identifiers"]["company_id"] = "00123455"
         from firmander.core.storage import write_yaml
         write_yaml(path, doc)
         return type("Result", (), {"returncode": 0})()
@@ -181,7 +181,7 @@ def test_edit_cannot_duplicate_other_ico(runner, sandbox, monkeypatch):
     result = runner.invoke(app, ["--company", "sro2", "company", "edit"])
     assert result.exit_code != 0
     assert read_yaml(sandbox / "xdg-data" / "firmander" / "sro2" / "company.yaml")\
-        ["company"]["identifiers"]["company_id"] == "87654321"
+        ["company"]["identifiers"]["company_id"] == "87654326"
 
 
 def test_vat_payer_without_vat_id_warns(runner, sandbox):
@@ -200,7 +200,7 @@ def test_bic_wrong_length_fails(runner, sandbox):
     import pytest
     root = make_company(runner, sandbox)
     doc = read_yaml(root / "company.yaml")
-    doc["company"]["bank_accounts"] = [{"id": "main", "iban": "SK00", "bic": "ABCDEF1"}]
+    doc["company"]["bank_accounts"] = [{"id": "main", "iban": "SK6807200002891987426353", "bic": "ABCDEF1"}]
     with pytest.raises(FirmanderError) as exc:
         check_company(doc)
     assert exc.value.code == "BIC_INVALID"
