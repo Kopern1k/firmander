@@ -16,11 +16,12 @@ from firmander.core.company import (
     company_doc, lifecycle_doc, pause_company, resume_company, status_info,
 )
 from firmander.core.config import (
-    config_path, default_data_dir, load_registry, register_company, resolve_root, set_default,
+    attach_company, config_path, default_data_dir, find_duplicate_company, load_registry, register_company,
+    resolve_root, set_default, unregister_company,
 )
 from firmander.core.customers import get_customer, list_customers, save_customer, slugify
 from firmander.core.errors import FirmanderError
-from firmander.core.storage import read_yaml, write_yaml
+from firmander.core.storage import locked, read_yaml, write_yaml
 from firmander.core.validation import check_company, check_customer, validate_id
 from .i18n import configure, tr
 
@@ -42,7 +43,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a1")
+        typer.echo("Firmander 0.1.0a2")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -114,14 +115,26 @@ def init(
     ico: Optional[str] = typer.Option(None, "--ico"),
     dic: Optional[str] = typer.Option(None, "--dic"),
     vat_id: Optional[str] = typer.Option(None, "--vat-id"),
-    vat_payer: bool = typer.Option(False, "--vat-payer", help="Set VAT payer flag"),
+    vat_payer: Optional[bool] = typer.Option(None, "--vat-payer/--no-vat-payer", help="VAT payer status"),
     street: Optional[str] = typer.Option(None, "--street"),
     city: Optional[str] = typer.Option(None, "--city"),
     postal_code: Optional[str] = typer.Option(None, "--postal-code"),
     iban: Optional[str] = typer.Option(None, "--iban"),
+    bic: Optional[str] = typer.Option(None, "--bic", help="BIC/SWIFT (8 or 11 characters)"),
     non_interactive: bool = typer.Option(False, "--non-interactive"),
 ) -> None:
     validate_id(company)
+    # Resolve obvious conflicts before asking for a second set of company details.
+    intended_root = (data_dir if data_dir is not None else default_data_dir(company)).expanduser().resolve()
+    reg = load_registry()
+    existing_alias = next((alias for alias, entry in reg["companies"].items()
+                           if alias == company or Path(entry["data_dir"]).expanduser().resolve() == intended_root), None)
+    if existing_alias is not None:
+        _handle_existing_company(existing_alias, "alias or data directory", non_interactive)
+        return
+    if (intended_root / "company.yaml").exists():
+        _handle_unregistered_company(company, intended_root, non_interactive)
+        return
     if not non_interactive:
         name = name or typer.prompt(tr("Company name"))
         ico = ico if ico is not None else typer.prompt("IČO", default="", show_default=False)
@@ -131,9 +144,17 @@ def init(
         city = city if city is not None else typer.prompt(tr("City"), default="", show_default=False)
         postal_code = postal_code if postal_code is not None else typer.prompt(tr("Postal code"), default="", show_default=False)
         iban = iban if iban is not None else typer.prompt("IBAN", default="", show_default=False)
+        bic = bic if bic is not None else (typer.prompt("BIC/SWIFT", default="", show_default=False) if iban else None)
+        if vat_payer is None:
+            vat_payer = typer.confirm(tr("Is the company a VAT payer?"), default=bool(vat_id))
+    if vat_payer is None:
+        vat_payer = False
     if not name or not name.strip():
         raise FirmanderError("COMPANY_NAME_REQUIRED", "--name is required", 3)
-    root = data_dir if data_dir is not None else default_data_dir(company)
+    if bic and not iban:
+        raise FirmanderError("BANK_IBAN_REQUIRED", "BIC requires --iban", 3)
+    root = intended_root
+    bic = bic.upper().replace(" ", "") if bic else None
     document = {
         "schema_version": 1,
         "company": {
@@ -144,7 +165,7 @@ def init(
             "tax": {"vat_payer": vat_payer},
             "address": {"street": street or None, "city": city or None,
                         "postal_code": postal_code or None, "country": country.upper()},
-            "bank_accounts": ([{"id": "primary", "currency": "EUR", "iban": iban}]
+            "bank_accounts": ([{"id": "primary", "currency": "EUR", "iban": iban, "bic": bic}]
                               if iban else []),
         },
         "invoicing": {
@@ -152,13 +173,114 @@ def init(
             "numbering": {"format": "FV-{YYYY}-{NNNN}", "reset": "yearly"},
         },
     }
+    check_company(document)
+    conflict = find_duplicate_company(load_registry(), company, root, document)
+    if conflict:
+        _handle_existing_company(conflict[0], conflict[1], non_interactive)
+        return
     register_company(company, root, document)
     typer.echo(tr("Company initialized.") + f" {company} → {root.expanduser().resolve()}")
     typer.echo(tr("No default company selected automatically."))
 
 
+def _handle_unregistered_company(company_id: str, root: Path, non_interactive: bool) -> None:
+    from firmander.core.company import company_doc
+
+    doc = company_doc(root)
+    stored_id = doc["company"]["id"]
+    if stored_id != company_id:
+        raise FirmanderError(
+            "COMPANY_ID_MISMATCH",
+            f"Data directory contains company '{stored_id}', not '{company_id}'; "
+            f"use firmander company attach --company {stored_id} --data-dir {root}", 4
+        )
+    typer.echo(f"{tr('Company data already exists on disk.')} {root}")
+    if non_interactive:
+        raise FirmanderError(
+            "COMPANY_EXISTS", f"Unregistered existing company data at {root}. "
+            f"Use 'firmander company attach --company {company_id} --data-dir {root}'", 4
+        )
+    answer = typer.prompt(tr("Choose: [a]ttach existing, [e]dit existing, [c]ancel"), default="c")
+    answer = answer.strip().lower()
+    if answer in ("a", "attach", "e", "edit"):
+        attach_company(company_id, root)
+        typer.echo(f"{tr('Existing company attached.')} {company_id} → {root}")
+        if answer in ("e", "edit"):
+            _edit_company_file(root)
+    elif answer not in ("c", "cancel"):
+        raise FirmanderError("INVALID_CHOICE", "No changes made; invalid choice", 2)
+
+
+def _handle_existing_company(alias: str, reason: str, non_interactive: bool) -> None:
+    message = f"{tr('Company already exists.')} {alias} ({reason})."
+    if non_interactive:
+        raise FirmanderError(
+            "COMPANY_EXISTS",
+            message + f" Edit: firmander --company {alias} company edit; "
+            f"remove profile: firmander company remove {alias} (documents kept).", 4
+        )
+    typer.echo(message)
+    selection = typer.prompt(
+        tr("Choose: [e]dit existing, [r]emove profile (keep files), [c]ancel"),
+        default="c", show_default=True
+    ).strip().lower()
+    if selection in ("e", "edit"):
+        entry = load_registry()["companies"][alias]
+        _edit_company_file(Path(entry["data_dir"]))
+    elif selection in ("r", "remove"):
+        typer.echo(tr("Documents will NOT be deleted."))
+        if typer.confirm(f"{tr('Unregister company')} '{alias}'?", default=False):
+            path = unregister_company(alias)
+            typer.echo(f"{tr('Company profile removed; documents preserved at')} {path}")
+    elif selection not in ("c", "cancel"):
+        raise FirmanderError("INVALID_CHOICE", "No changes made; invalid choice", 2)
+
+
+def _edit_company_file(root: Path) -> None:
+    # Keep creation and legal-identity edits under the same registry lock.
+    from firmander.core.config import registry_lock
+
+    with locked(registry_lock()):
+        def validate_unique(doc: dict[str, Any]) -> None:
+            check_company(doc)
+            cfg = load_registry()
+            # Exclude the entry being edited from the duplicate scan.
+            aliases = [alias for alias, entry in cfg["companies"].items()
+                       if Path(entry["data_dir"]).expanduser().resolve() == root.resolve()]
+            other = {**cfg, "companies": {alias: entry for alias, entry in cfg["companies"].items()
+                                         if alias not in aliases}}
+            conflict = find_duplicate_company(other, doc["company"]["id"], root.resolve(), doc)
+            if conflict:
+                raise FirmanderError("COMPANY_EXISTS", f"Duplicate company identity with {conflict[0]} ({conflict[1]})", 4)
+        edit_yaml(root / "company.yaml", validate_unique)
+    typer.echo(tr("Company saved."))
+
+
 # Convenience alias for users who prefer the company subcommand hierarchy.
 company_app.command("add")(init)
+
+
+@company_app.command("attach")
+def company_attach(
+    company: str = typer.Option(..., "--company", help="Existing company alias"),
+    data_dir: Path = typer.Option(..., "--data-dir", help="Existing company data root"),
+) -> None:
+    attach_company(company, data_dir)
+    typer.echo(f"{tr('Existing company attached.')} {company} → {data_dir.expanduser().resolve()}")
+
+
+@company_app.command("remove")
+def company_remove(
+    company_id: str,
+    yes: bool = typer.Option(False, "--yes", help="Confirm unregistering the profile; files are retained"),
+) -> None:
+    reg = load_registry()
+    if company_id not in reg["companies"]:
+        raise FirmanderError("UNKNOWN_COMPANY", f"Unknown company: {company_id}", 2)
+    typer.echo(f"{tr('Documents will NOT be deleted.')} {reg['companies'][company_id]['data_dir']}")
+    if yes or typer.confirm(f"{tr('Unregister company')} '{company_id}'?", default=False):
+        root = unregister_company(company_id)
+        typer.echo(f"{tr('Company profile removed; documents preserved at')} {root}")
 
 
 @company_app.command("list")
@@ -198,8 +320,7 @@ def company_show(ctx: typer.Context, fmt: str = typer.Option("table", "--format"
 
 @company_app.command("edit")
 def company_edit(ctx: typer.Context) -> None:
-    edit_yaml(root_from(ctx) / "company.yaml", check_company)
-    typer.echo(tr("Company saved."))
+    _edit_company_file(root_from(ctx))
 
 
 @company_app.command("validate")

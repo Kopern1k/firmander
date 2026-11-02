@@ -19,6 +19,7 @@ company:
   - id: primary
     currency: EUR
     iban: SK0000000000000000000000
+    bic: EXAMSKBX
 invoicing:
   currency: EUR
   language: sk

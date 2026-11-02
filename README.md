@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
+> **Status: v0.1.0a2 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
 
 ## Installation (Linux)
 
@@ -26,7 +26,7 @@ Create an s.r.o. using a **custom path**:
 ```bash
 firmander init --company moja-sro --data-dir /data/business/sro \
     --name 'Example s.r.o.' --ico 12345678 --vat-id SK1234567890 \
-    --vat-payer --non-interactive
+    --vat-payer --iban SK0000000000000000000000 --bic EXAMSKBX --non-interactive
 
 # Another company, with completely separate data:
 firmander init --company zivnost --data-dir /mnt/documents/zivnost \
@@ -58,14 +58,23 @@ firmander --data-dir /backup/moja-sro customer list
 
 ### Setup details and editing
 
-Without `--non-interactive`, `firmander init` asks for name, IČO, DIČ, IČ DPH, address and bank account. All information is stored inside the selected company's `company.yaml` file.
+Without `--non-interactive`, `firmander init` asks for name, IČO, DIČ, IČ DPH, VAT payer status, address, IBAN and optional BIC/SWIFT. All information is stored inside the selected company's `company.yaml` file.
 
 ```bash
 EDITOR=nano firmander --company moja-sro company edit
 firmander --company moja-sro customer edit yttro
 ```
 
-Editing uses a temporary copy and validates before replacing the original. In v0.1, identification numbers and IBAN are **not yet legally/algorithmically validated**. Structural validation and empty-field warnings only.
+Editing uses a temporary copy and validates before replacing the original.
+
+If you try to initialize an existing company (same profile ID, storage path or matching
+legal identity such as IČO), interactive mode offers **edit**, **unregister** or **cancel**.
+`unregister` removes only the alias from the global registry; **it never deletes invoices,
+configuration or other company files**. You can explicitly run
+`firmander company remove moja-sro` to do the same. You can re-register
+an existing directory without modifying it using
+`firmander company attach --company moja-sro --data-dir /data/business/sro`. In non-interactive mode, a duplicate
+returns `COMPANY_EXISTS` and exit code 4 with no changes. In v0.1, identification numbers and IBAN are **not yet legally/algorithmically validated**. BIC gets basic ISO 9362 format validation, not bank verification. If VAT payer is enabled but IČ DPH is missing, validation warns about it. Structural validation and empty-field warnings only.
 
 ### Paused business / živnosť
 

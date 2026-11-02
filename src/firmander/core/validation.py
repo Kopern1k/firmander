@@ -10,6 +10,7 @@ from .errors import FirmanderError
 
 _IDENT = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
+_BIC = re.compile(r"^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$")
 
 
 def validate_id(value: str) -> None:
@@ -44,14 +45,42 @@ def check_company(doc: dict[str, Any]) -> list[str]:
     if not _COUNTRY.fullmatch(str(company.get("country", ""))):
         raise FirmanderError("COUNTRY_INVALID", "Country must be ISO alpha-2 (e.g. SK)", 3)
     warnings = []
+    tax = company.get("tax", {})
+    if not isinstance(tax, dict) or not isinstance(tax.get("vat_payer"), bool):
+        raise FirmanderError("VAT_STATUS_INVALID", "company.tax.vat_payer must be true or false", 3)
+    accounts = company.get("bank_accounts", [])
+    if not isinstance(accounts, list):
+        raise FirmanderError("BANK_ACCOUNTS_INVALID", "company.bank_accounts must be a list", 3)
+    account_ids = set()
+    for account in accounts:
+        if not isinstance(account, dict):
+            raise FirmanderError("BANK_ACCOUNT_INVALID", "Bank account must be a mapping", 3)
+        account_id = account.get("id")
+        if not isinstance(account_id, str) or not account_id.strip() or account_id in account_ids:
+            raise FirmanderError("BANK_ACCOUNT_INVALID", "Bank account IDs must be unique", 3)
+        account_ids.add(account_id)
+        iban = account.get("iban")
+        bic = account.get("bic")
+        if bic is not None:
+            if not isinstance(bic, str) or not _BIC.fullmatch(bic):
+                raise FirmanderError("BIC_INVALID", "BIC must be 8 or 11 uppercase characters (ISO 9362)", 3)
+            if not iban:
+                raise FirmanderError("BANK_IBAN_REQUIRED", "BIC requires a bank account IBAN", 3)
     address = company.get("address")
     if not isinstance(address, dict) or not all(
         str(address.get(field) or "").strip() for field in ("street", "city", "postal_code")
     ):
         warnings.append("Company postal address is incomplete")
     ids = company.get("identifiers")
-    if not isinstance(ids, dict) or not ids.get("company_id"):
+    if not isinstance(ids, dict):
+        raise FirmanderError("IDENTIFIERS_INVALID", "company.identifiers must be a mapping", 3)
+    for field in ("company_id", "tax_id", "vat_id"):
+        if ids.get(field) is not None and not isinstance(ids[field], str):
+            raise FirmanderError("IDENTIFIERS_INVALID", f"company.identifiers.{field} must be a string", 3)
+    if not ids.get("company_id"):
         warnings.append("Company identification number is missing")
+    if tax["vat_payer"] and not ids.get("vat_id"):
+        warnings.append("VAT payer is enabled but VAT ID is missing")
     return warnings
 
 

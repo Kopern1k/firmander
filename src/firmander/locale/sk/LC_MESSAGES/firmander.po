@@ -54,3 +54,30 @@ msgstr "Zákazník bol vytvorený."
 
 msgid "Customer saved."
 msgstr "Údaje zákazníka boli uložené."
+
+msgid "Is the company a VAT payer?"
+msgstr "Je firma platiteľom DPH?"
+
+msgid "Company already exists."
+msgstr "Firma už existuje."
+
+msgid "Choose: [e]dit existing, [r]emove profile (keep files), [c]ancel"
+msgstr "Vyberte: [e] upraviť, [r] odregistrovať profil (ponechať súbory), [c] zrušiť"
+
+msgid "Documents will NOT be deleted."
+msgstr "Firemné dokumenty NEBUDÚ vymazané."
+
+msgid "Unregister company"
+msgstr "Odregistrovať firmu"
+
+msgid "Company profile removed; documents preserved at"
+msgstr "Profil firmy bol odregistrovaný; dokumenty zostali v"
+
+msgid "Company data already exists on disk."
+msgstr "Firemné údaje už existujú na disku."
+
+msgid "Choose: [a]ttach existing, [e]dit existing, [c]ancel"
+msgstr "Vyberte: [a] pripojiť existujúce, [e] upraviť existujúce, [c] zrušiť"
+
+msgid "Existing company attached."
+msgstr "Existujúca firma bola pripojená."

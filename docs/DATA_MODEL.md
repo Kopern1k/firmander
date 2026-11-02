@@ -36,7 +36,11 @@ company:
     city: Trnava
     postal_code: '91701'
     country: SK
-  bank_accounts: []
+  bank_accounts:
+    - id: primary
+      currency: EUR
+      iban: SK0000000000000000000000
+      bic: EXAMSKBX
 invoicing:
   currency: EUR
   language: sk
@@ -107,3 +111,23 @@ documents/issued/FV-2027-0003_2027-02-15/
 No PDF persistence is required. Preview will generate disposable PDF from the same normalized model (issued PDF from final XML).
 
 All issuing rules and legal validation will be implemented and regression-tested *before* any real invoice may be created.
+
+## VAT flag, BIC/SWIFT and duplicate company protection (v0.1.0a2)
+
+Company setup supports `--vat-payer` / `--no-vat-payer` and `--bic` alongside `--iban`.
+In interactive mode, VAT-payer status is explicitly confirmed. `tax.vat_payer`
+represents the user's declaration, not an online registry verification.
+
+A BIC (ISO 9362) must contain 8 or 11 uppercase alphanumeric characters with six
+leading letters. The program checks format only, not whether the BIC is assigned
+or matches the bank account. BIC is optional, and is recorded under the bank account.
+
+Reinitialization detects collisions by profile ID, data directory, and matching
+company identity (same-country IČO, DIČ or VAT ID; matching name when an IČO is
+missing). Interactive `init` offers to edit the *existing* company or remove its
+registration. The remove action **never deletes the company data directory**.
+Noninteractive `init` fails with `COMPANY_EXISTS` (exit code 4) instead of prompting.
+If data is intentionally retained after unregistering, it can be accessed via
+`--data-dir` and must be moved aside before reuse of that directory.
+
+Unregistered existing data roots may be attached via `firmander company attach`; `init` detects them and offers safe reattachment rather than overwriting documents.

@@ -9,9 +9,11 @@ firmander [--company ID | --data-dir PATH] [--lang auto|en|sk] COMMAND
 No implicit selection if default_company is `null`.
 
 ```text
-firmander init --company ID [--data-dir PATH] [--name NAME] [--non-interactive]
+firmander init --company ID [--data-dir PATH] [--name NAME] [--vat-payer|--no-vat-payer] [--iban IBAN --bic BIC] [--non-interactive]
 firmander company add --company ID [--data-dir PATH] [--name NAME] [--non-interactive]
 firmander company list [--format json]
+firmander company attach --company ID --data-dir PATH
+firmander company remove ID [--yes]  # unregister only, preserve files
 firmander company use ID
 firmander company clear-default
 firmander --company ID company show [--format json]
@@ -34,3 +36,5 @@ Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, 
 `--format json` produces a stable schema of ASCII-English field names and values. Machine consumers should not parse localized human-readable output.
 
 **Not available:** `invoice new`, `invoice issue`, `invoice preview`, `peppol sync`, `accounting export`, `stats vat`. See roadmap in README.
+
+If init identifies an existing company, interactive mode asks: edit, unregister (data kept), or cancel. `--non-interactive` rejects duplicates.
