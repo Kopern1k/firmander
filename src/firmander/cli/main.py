@@ -19,9 +19,12 @@ from firmander.core.config import (
     attach_company, config_path, default_data_dir, find_duplicate_company, load_registry, register_company,
     resolve_root, set_default, unregister_company,
 )
-from firmander.core.customers import get_customer, list_customers, save_customer, slugify
+from firmander.core.customers import get_customer, list_customers, slugify
 from firmander.core.errors import FirmanderError
 from firmander.core.storage import locked, read_yaml, write_yaml
+from firmander.core.serialization import load_document
+from firmander.core.services.company import create_company
+from firmander.core.services.customer import create_customer
 from firmander.core.validation import check_company, check_customer, validate_id
 from .i18n import configure, tr
 
@@ -43,7 +46,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a2")
+        typer.echo("Firmander 0.1.0a3")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -122,6 +125,8 @@ def init(
     iban: Optional[str] = typer.Option(None, "--iban"),
     bic: Optional[str] = typer.Option(None, "--bic", help="BIC/SWIFT (8 or 11 characters)"),
     non_interactive: bool = typer.Option(False, "--non-interactive"),
+    from_file: Optional[str] = typer.Option(None, "--from", help="Load company YAML/JSON (or - for stdin)"),
+    input_format: str = typer.Option("auto", "--input-format", help="auto|yaml|json"),
 ) -> None:
     validate_id(company)
     # Resolve obvious conflicts before asking for a second set of company details.
@@ -135,6 +140,26 @@ def init(
     if (intended_root / "company.yaml").exists():
         _handle_unregistered_company(company, intended_root, non_interactive)
         return
+    if from_file is not None:
+        # Do not silently merge CLI flags and the external document: one source of truth.
+        if any(v is not None for v in (name, ico, dic, vat_id, vat_payer, street,
+                                       city, postal_code, iban, bic)) or country != "SK" or legal_form != "sro":
+            raise FirmanderError("INPUT_CONFLICT", "--from cannot be combined with company detail flags", 3)
+        document = load_document(from_file, fmt=input_format)
+        if not isinstance(document.get("company"), dict):
+            raise FirmanderError("COMPANY_SCHEMA_INVALID", "Expected company mapping", 3)
+        document["company"].setdefault("id", company)
+        check_company(document)
+        conflict = find_duplicate_company(load_registry(), company, intended_root, document)
+        if conflict:
+            _handle_existing_company(conflict[0], conflict[1], non_interactive)
+            return
+        root = create_company(company, intended_root, document)
+        typer.echo(tr("Company initialized.") + f" {company} → {root}")
+        typer.echo(tr("No default company selected automatically."))
+        return
+    if input_format != "auto":
+        raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
     if not non_interactive:
         name = name or typer.prompt(tr("Company name"))
         ico = ico if ico is not None else typer.prompt("IČO", default="", show_default=False)
@@ -178,7 +203,7 @@ def init(
     if conflict:
         _handle_existing_company(conflict[0], conflict[1], non_interactive)
         return
-    register_company(company, root, document)
+    create_company(company, root, document)
     typer.echo(tr("Company initialized.") + f" {company} → {root.expanduser().resolve()}")
     typer.echo(tr("No default company selected automatically."))
 
@@ -374,8 +399,27 @@ def customer_add(
     city: Optional[str] = typer.Option(None, "--city"),
     postal_code: Optional[str] = typer.Option(None, "--postal-code"),
     non_interactive: bool = typer.Option(False, "--non-interactive"),
+    from_file: Optional[str] = typer.Option(None, "--from", help="Load customer YAML/JSON (or - for stdin)"),
+    input_format: str = typer.Option("auto", "--input-format", help="auto|yaml|json"),
 ) -> None:
     root = root_from(ctx)
+    if from_file is not None:
+        if any(v is not None for v in (name, ico, vat_id, street, city, postal_code)) or country != "SK":
+            raise FirmanderError("INPUT_CONFLICT", "--from cannot be combined with customer detail flags", 3)
+        doc = load_document(from_file, fmt=input_format)
+        if customer_id is not None and "id" in doc and doc["id"] != customer_id:
+            raise FirmanderError("CUSTOMER_ID_MISMATCH", "--id differs from id in customer document", 3)
+        if "id" not in doc:
+            if customer_id is None:
+                if not isinstance(doc.get("name"), str):
+                    raise FirmanderError("CUSTOMER_NAME_REQUIRED", "Customer name is required", 3)
+                customer_id = slugify(doc["name"])
+            doc["id"] = customer_id
+        path = create_customer(root, doc)
+        typer.echo(tr("Customer created.") + f" {doc['id']} → {path}")
+        return
+    if input_format != "auto":
+        raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
     if name is None and not non_interactive:
         name = typer.prompt(tr("Customer name"))
     if not name or not name.strip():
@@ -388,7 +432,7 @@ def customer_add(
         "identifiers": {"company_id": ico, "vat_id": vat_id},
         "defaults": {"currency": "EUR", "language": "sk", "due_days": 14},
     }
-    path = save_customer(root, doc)
+    path = create_customer(root, doc)
     typer.echo(tr("Customer created.") + f" {customer_id} → {path}")
 
 

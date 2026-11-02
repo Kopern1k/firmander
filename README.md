@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a2 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
+> **Status: v0.1.0a3 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
 
 ## Installation (Linux)
 
@@ -39,6 +39,65 @@ firmander --company moja-sro customer add --id yttro --name 'YTTRO GmbH' \
     --country DE --non-interactive
 firmander --company moja-sro customer list --format json
 ```
+
+### YAML / JSON input (recommended)
+
+Complex records are read from an editable YAML file or from JSON. The import
+format never changes what is stored on disk: each company's files remain YAML.
+
+```bash
+# The --company alias must match company.id from the file (or supplies a missing id).
+firmander init --company example-sro --data-dir /data/business/sro \
+    --from examples/company.yaml --non-interactive
+
+# Add a customer in the selected company:
+firmander --company example-sro customer add --from examples/customer.yaml
+
+# JSON from a file or stdin (useful for scripts and an OpenClaw import adapter):
+firmander --company example-sro customer add --from examples/customer.json
+cat examples/company.json | firmander init --company example-sro --from - --input-format json
+```
+
+For example, a company source document can contain:
+
+```yaml
+schema_version: 1
+company:
+  id: moja-sro
+  name: Example s.r.o.
+  country: SK
+  legal_form: sro
+  identifiers:
+    company_id: '00123456'
+    tax_id: '0123456789'
+    vat_id: SK0123456789
+  tax:
+    vat_payer: true
+  address:
+    street: Hlavná 15
+    city: Trnava
+    postal_code: '91701'
+    country: SK
+  bank_accounts:
+    - id: primary
+      currency: EUR
+      iban: SK00EXAMPLE
+      bic: EXAMSKBX
+```
+
+The above example uses **placeholder** identifiers; there is no IBAN/registry
+verification yet. For complete examples including invoice defaults see `examples/`.
+
+Files with `.yaml`, `.yml` and `.json` are detected automatically. With stdin
+(`--from -`), provide `--input-format json` or `--input-format yaml` when needed.
+Both formats pass through the *same* Pydantic v2 company/customer validators.
+Unknown fields, duplicate keys, wrong field types (e.g. quoted `"true"` in place
+of a VAT boolean), ambiguous IDs and unsafe YAML tags are rejected.
+
+`--from` is not merged with individual detail flags such as `--name`, `--iban`
+or `--vat-payer`; choose one input mode. The original detail flags remain for
+backward compatibility; interactive `init` still creates YAML. There is no
+automatic override, silent overwrite or auto-selection of a company.
 
 The CLI **will not silently select the only company**. To explicitly allow commands without `--company`, set a default:
 

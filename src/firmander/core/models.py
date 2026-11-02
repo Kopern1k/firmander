@@ -1,0 +1,183 @@
+"""Shared strictly typed on-disk models for company and customer documents (schema v1)."""
+
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+Slug = str
+
+
+def _slug(value: str) -> str:
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{1,63}", value):
+        raise ValueError("ID must be 2–64 lowercase characters, digits, '_' or '-'")
+    return value
+
+
+def _country(value: str) -> str:
+    if not re.fullmatch(r"[A-Z]{2}", value):
+        raise ValueError("Country must be uppercase ISO alpha-2 (e.g. SK)")
+    return value
+
+
+def _currency(value: str) -> str:
+    if not re.fullmatch(r"[A-Z]{3}", value):
+        raise ValueError("Currency must be uppercase ISO 4217 code (e.g. EUR)")
+    return value
+
+
+class Address(StrictModel):
+    street: str | None = None
+    city: str | None = None
+    postal_code: str | None = None
+    country: str
+
+    @field_validator("country")
+    @classmethod
+    def valid_country(cls, value: str) -> str:
+        return _country(value)
+
+
+class CompanyIdentifiers(StrictModel):
+    company_id: str | None = None
+    tax_id: str | None = None
+    vat_id: str | None = None
+
+
+class CustomerIdentifiers(StrictModel):
+    company_id: str | None = None
+    vat_id: str | None = None
+
+
+class TaxSettings(StrictModel):
+    vat_payer: bool
+
+
+class BankAccount(StrictModel):
+    id: Slug
+    currency: str = "EUR"
+    iban: str
+    bic: str | None = None
+
+    @field_validator("id")
+    @classmethod
+    def valid_id(cls, value: str) -> str:
+        return _slug(value)
+
+    @field_validator("currency")
+    @classmethod
+    def valid_currency(cls, value: str) -> str:
+        return _currency(value)
+
+    @field_validator("bic")
+    @classmethod
+    def valid_bic(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?", value):
+            raise ValueError("BIC_INVALID: BIC must be 8 or 11 uppercase characters (ISO 9362)")
+        return value
+
+    @model_validator(mode="after")
+    def bic_with_iban(self) -> "BankAccount":
+        if self.bic and not self.iban.strip():
+            raise ValueError("BANK_IBAN_REQUIRED: BIC requires an IBAN")
+        return self
+
+
+class Numbering(StrictModel):
+    format: str = "FV-{YYYY}-{NNNN}"
+    reset: str = "yearly"
+
+
+class InvoicingSettings(StrictModel):
+    currency: str = "EUR"
+    language: str = "sk"
+    due_days: int = Field(default=14, ge=0)
+    numbering: Numbering = Field(default_factory=Numbering)
+
+    @field_validator("currency")
+    @classmethod
+    def valid_currency(cls, value: str) -> str:
+        return _currency(value)
+
+
+class Company(StrictModel):
+    id: Slug
+    name: str = Field(min_length=1)
+    country: str
+    legal_form: str = "sro"
+    identifiers: CompanyIdentifiers = Field(default_factory=CompanyIdentifiers)
+    tax: TaxSettings
+    address: Address
+    bank_accounts: list[BankAccount] = Field(default_factory=list)
+    contact: dict[str, str | None] | None = None
+    registration: dict[str, str | None] | None = None
+
+    @field_validator("id")
+    @classmethod
+    def valid_id(cls, value: str) -> str:
+        return _slug(value)
+
+    @field_validator("name")
+    @classmethod
+    def nonempty_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Company name is required")
+        return value
+
+    @field_validator("country")
+    @classmethod
+    def valid_country(cls, value: str) -> str:
+        return _country(value)
+
+    @model_validator(mode="after")
+    def unique_bank_accounts(self) -> "Company":
+        ids = [account.id for account in self.bank_accounts]
+        if len(ids) != len(set(ids)):
+            raise ValueError("BANK_ACCOUNT_INVALID: Bank account IDs must be unique")
+        return self
+
+
+class CompanyDocument(StrictModel):
+    schema_version: Literal[1]
+    company: Company
+    invoicing: InvoicingSettings = Field(default_factory=InvoicingSettings)
+
+
+class CustomerDefaults(StrictModel):
+    currency: str = "EUR"
+    language: str = "sk"
+    due_days: int = Field(default=14, ge=0)
+
+    @field_validator("currency")
+    @classmethod
+    def valid_currency(cls, value: str) -> str:
+        return _currency(value)
+
+
+class CustomerDocument(StrictModel):
+    schema_version: Literal[1]
+    id: Slug
+    name: str = Field(min_length=1)
+    address: Address
+    identifiers: CustomerIdentifiers = Field(default_factory=CustomerIdentifiers)
+    defaults: CustomerDefaults = Field(default_factory=CustomerDefaults)
+    contact: dict[str, str | None] | None = None
+
+    @field_validator("id")
+    @classmethod
+    def valid_id(cls, value: str) -> str:
+        return _slug(value)
+
+    @field_validator("name")
+    @classmethod
+    def nonempty_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Customer name is required")
+        return value

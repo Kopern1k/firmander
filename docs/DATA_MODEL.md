@@ -131,3 +131,30 @@ If data is intentionally retained after unregistering, it can be accessed via
 `--data-dir` and must be moved aside before reuse of that directory.
 
 Unregistered existing data roots may be attached via `firmander company attach`; `init` detects them and offers safe reattachment rather than overwriting documents.
+
+## External input formats (v0.1.0a3)
+
+`firmander init --company <alias> --from <path>` and
+`firmander --company <alias> customer add --from <path>` accept JSON, YAML or
+`--from -` for stdin. The file extension determines the parser; stdin can use
+`--input-format yaml|json`. The schemas are **identical**, and the canonical
+local files are always YAML. Top-level objects/mappings are required.
+
+Company input requires `schema_version: 1` and a `company` mapping; if
+`company.id` is absent the `--company` alias is inserted. If both are supplied
+they must match. Customer input requires `schema_version: 1`, `name` and
+`address.country`; the `id` can be generated from a name or provided via `--id`.
+Conflict between `--id` and the file is an error.
+
+The Pydantic v2 models require strict types for identifiers and VAT booleans
+and reject unsupported fields. `true` is valid, `"true"` is not. Identifiers
+with leading zeroes **must** be quoted in YAML and strings in JSON. Financial,
+legal, ISO, IBAN and foreign-registration validation is not complete yet.
+
+The YAML/JSON input parser rejects duplicate mapping keys, invalid non-finite
+JSON values, and arbitrary Python objects embedded in YAML. This is a
+structural check, not a blanket guarantee that an untrusted file is safe.
+
+Existing v0.1.0a2 YAML files remain readable; Pydantic validation can expose
+previously tolerated extra/incorrect fields, so adjust such fields manually
+if necessary. No automatic migration is performed.

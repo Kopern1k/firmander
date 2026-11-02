@@ -1,4 +1,4 @@
-# Firmander architecture — v0.1 alpha
+# Firmander architecture — v0.1.0a3 alpha
 
 ## Invariants
 
@@ -22,6 +22,13 @@ CLI (Typer) --> CompanyRegistry --> company data root
                  XDG config.yaml
 ```
 
+`core/serialization.py` parses both YAML and JSON into dicts, rejects duplicate
+keys, rejects non-objects and supports stdin; it performs no filesystem writes.
+`core/models.py` defines strict Pydantic v2 company/customer models. Both
+interactive CLI and `--from` imports are validated with these shared models;
+unknown fields are rejected instead of silently ignored.
+`core/services/company.py` and `core/services/customer.py` validate, dispatch
+and persist creation operations without knowing about CLI/JSON/YAML input.
 `core/storage.py` provides `read_yaml`, `write_yaml` and Linux advisory file locks. `core/config.py` resolves company roots. `core/company.py` manages company metadata and lifecycle. `core/customers.py` manages customer records. `cli/main.py` maps these operations to user commands.
 
 ## Future modules (interfaces, not implemented)

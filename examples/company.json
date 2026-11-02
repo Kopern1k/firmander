@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "company": {
+    "id": "example-sro",
+    "name": "Example s.r.o.",
+    "country": "SK",
+    "legal_form": "sro",
+    "identifiers": {
+      "company_id": "12345678",
+      "tax_id": "1234567890",
+      "vat_id": "SK1234567890"
+    },
+    "tax": {
+      "vat_payer": true
+    },
+    "address": {
+      "street": "Hlavná 15",
+      "city": "Trnava",
+      "postal_code": "91701",
+      "country": "SK"
+    },
+    "bank_accounts": [
+      {
+        "id": "primary",
+        "currency": "EUR",
+        "iban": "SK0000000000000000000000",
+        "bic": "EXAMSKBX"
+      }
+    ]
+  },
+  "invoicing": {
+    "currency": "EUR",
+    "language": "sk",
+    "due_days": 14,
+    "numbering": {
+      "format": "FV-{YYYY}-{NNNN}",
+      "reset": "yearly"
+    }
+  }
+}
