@@ -45,7 +45,8 @@ def _model(doc: dict[str, Any], cls: type[T], code: str) -> T:
         message = str(error["msg"])
         for special in ("BIC_INVALID", "IBAN_INVALID", "ICO_INVALID", "DIC_INVALID",
                         "VAT_ID_INVALID", "POSTAL_CODE_INVALID",
-                        "BANK_IBAN_REQUIRED", "BANK_ACCOUNT_INVALID"):
+                        "BANK_IBAN_REQUIRED", "BANK_ACCOUNT_INVALID",
+                        "PHONE_INVALID", "EMAIL_INVALID"):
             if special in message:
                 raise FirmanderError(special, f"{location}: {message}", 3) from exc
         raise FirmanderError(code, f"{location}: {message}", 3) from exc

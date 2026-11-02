@@ -12,6 +12,7 @@ from .identifiers import (
     validate_postal_code, validate_vat_id,
 )
 from .errors import FirmanderError
+from .contact import validate_phone, validate_email
 
 
 class StrictModel(BaseModel):
@@ -67,7 +68,38 @@ class CompanyIdentifiers(StrictModel):
 
 class CustomerIdentifiers(StrictModel):
     company_id: str | None = None
+    tax_id: str | None = None
     vat_id: str | None = None
+
+
+class Contact(StrictModel):
+    phone: str | None = None
+    email: str | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def valid_phone(cls, value: str | None) -> str | None:
+        try:
+            return validate_phone(value)
+        except FirmanderError as exc:
+            raise ValueError(f"{exc.code}: {exc}") from exc
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value: str | None) -> str | None:
+        try:
+            return validate_email(value)
+        except FirmanderError as exc:
+            raise ValueError(f"{exc.code}: {exc}") from exc
+
+
+class Registration(StrictModel):
+    # Neutral names: SK's 'Sro / 92619/B' is not Germany's 'HRB 12345'.
+    register_name: str | None = None
+    authority: str | None = None
+    section: str | None = None
+    entry_number: str | None = None
+    representatives: list[str] = Field(default_factory=list)
 
 
 class TaxSettings(StrictModel):
@@ -123,6 +155,8 @@ class InvoicingSettings(StrictModel):
     language: str = "sk"
     due_days: int = Field(default=14, ge=0)
     numbering: Numbering = Field(default_factory=Numbering)
+    display_contact: bool = True
+    display_registration: bool = True
 
     @field_validator("currency")
     @classmethod
@@ -139,8 +173,8 @@ class Company(StrictModel):
     tax: TaxSettings
     address: Address
     bank_accounts: list[BankAccount] = Field(default_factory=list)
-    contact: dict[str, str | None] | None = None
-    registration: dict[str, str | None] | None = None
+    contact: Contact | None = None
+    registration: Registration | None = None
 
     @field_validator("id")
     @classmethod
@@ -201,7 +235,7 @@ class CustomerDocument(StrictModel):
     address: Address
     identifiers: CustomerIdentifiers = Field(default_factory=CustomerIdentifiers)
     defaults: CustomerDefaults = Field(default_factory=CustomerDefaults)
-    contact: dict[str, str | None] | None = None
+    contact: Contact | None = None
 
     @field_validator("id")
     @classmethod
@@ -214,3 +248,16 @@ class CustomerDocument(StrictModel):
         if not value.strip():
             raise ValueError("Customer name is required")
         return value
+
+    @model_validator(mode="after")
+    def country_identifiers(self) -> "CustomerDocument":
+        # Customer jurisdiction is independent of the issuer's jurisdiction.
+        # Run exactly the same country-aware checks for CLI, YAML and JSON.
+        country = self.address.country
+        try:
+            self.identifiers.company_id = validate_ico(self.identifiers.company_id, country)
+            self.identifiers.tax_id = validate_dic(self.identifiers.tax_id, country)
+            self.identifiers.vat_id = validate_vat_id(self.identifiers.vat_id, country)
+        except FirmanderError as exc:
+            raise ValueError(f"{exc.code}: {exc}") from exc
+        return self

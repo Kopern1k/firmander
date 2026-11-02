@@ -183,3 +183,54 @@ msgstr "Švajčiarsko"
 
 msgid "United Kingdom"
 msgstr "Spojené kráľovstvo"
+
+msgid "Phone (international + prefix)"
+msgstr "Telefón (s medzinárodnou predvoľbou +)"
+
+msgid "Contact email"
+msgstr "Kontaktný e-mail"
+
+msgid "Register name (optional)"
+msgstr "Názov registra (voliteľné)"
+
+msgid "Registration court"
+msgstr "Registrový súd"
+
+msgid "Registry court"
+msgstr "Registrový súd"
+
+msgid "Register court"
+msgstr "Registrový súd"
+
+msgid "Register section"
+msgstr "Oddiel registra"
+
+msgid "Register file number"
+msgstr "Vložka číslo"
+
+msgid "Register type (HRB/HRA)"
+msgstr "Typ registra (HRB/HRA)"
+
+msgid "Register number"
+msgstr "Registračné číslo"
+
+msgid "Register section/type (optional)"
+msgstr "Oddiel/typ registra (voliteľné)"
+
+msgid "Firmenbuch number"
+msgstr "Číslo Firmenbuch"
+
+msgid "Registration authority"
+msgstr "Registračný orgán"
+
+msgid "Registration number"
+msgstr "Registračné číslo"
+
+msgid "Phone number must start with '+' and an international calling code"
+msgstr "Telefón musí začínať znakom '+' a medzinárodnou predvoľbou"
+
+msgid "International phone number must contain 7–15 digits"
+msgstr "Medzinárodné telefónne číslo musí obsahovať 7 až 15 číslic"
+
+msgid "Invalid contact email address"
+msgstr "Neplatný kontaktný e-mail"

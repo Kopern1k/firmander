@@ -33,6 +33,7 @@ from firmander.core.customers import get_customer, list_customers, slugify
 from firmander.core.errors import FirmanderError
 from firmander.core.storage import locked, read_yaml, write_yaml
 from firmander.core.serialization import load_document
+from firmander.core.contact import validate_phone, validate_email, normalize_document_contact
 from firmander.core.services.company import create_company
 from firmander.core.services.customer import create_customer
 from firmander.core.validation import check_company, check_customer, validate_id
@@ -121,6 +122,52 @@ def prompt_validated(label: str, validator, *, allow_empty: bool = True) -> str 
             typer.echo(tr("Please try again."), err=True)
 
 
+
+REGISTER_DEFAULTS = {
+    "SK": "Obchodný register",
+    "CZ": "Obchodní rejstřík",
+    "DE": "Handelsregister",
+    "AT": "Firmenbuch",
+}
+
+
+def prompt_contact() -> dict[str, str] | None:
+    """Optional contact fields, checked before advancing to the next prompt."""
+    phone = prompt_validated(tr("Phone (international + prefix)"), validate_phone)
+    email = prompt_validated(tr("Contact email"), validate_email)
+    return {"phone": phone, "email": email} if phone or email else None
+
+
+def prompt_registration(country: str) -> dict[str, str] | None:
+    """Country-aware labels over a portable register data model.
+
+    Registration is optional at this stage. Display/legal obligations will be
+    enforced by the future document/compliance module, not assumed here.
+    """
+    register_name = typer.prompt(tr("Register name (optional)"), default="", show_default=False).strip()
+    if country == "SK":
+        prompts = ("Registration court", "Register section", "Register file number")
+    elif country == "CZ":
+        prompts = ("Registry court", "Register section", "Register file number")
+    elif country == "DE":
+        prompts = ("Register court", "Register type (HRB/HRA)", "Register number")
+    elif country == "AT":
+        prompts = ("Register court", "Register section/type (optional)", "Firmenbuch number")
+    else:
+        prompts = ("Registration authority", "Register section/type (optional)", "Registration number")
+    authority, section, entry_number = (
+        typer.prompt(tr(label), default="", show_default=False).strip() or None
+        for label in prompts
+    )
+    if not any((register_name, authority, section, entry_number)):
+        return None
+    return {
+        "register_name": register_name or REGISTER_DEFAULTS.get(country),
+        "authority": authority,
+        "section": section,
+        "entry_number": entry_number,
+    }
+
 def root_from(ctx: typer.Context) -> Path:
     return resolve_root(ctx.obj["company"], ctx.obj["data_dir"])
 
@@ -160,6 +207,7 @@ def edit_yaml(path: Path, validator) -> None:
             raise FirmanderError("EDITOR_FAILED", "Editor failed; no changes written", 5)
         updated = read_yaml(temp_path)
         validator(updated)
+        normalize_document_contact(updated)
         if (original.get("id") or original.get("company", {}).get("id")) != (
             updated.get("id") or updated.get("company", {}).get("id")
         ):
@@ -226,6 +274,8 @@ def init(
         return
     if input_format != "auto":
         raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
+    contact = None
+    registration = None
     if not non_interactive:
         country = prompt_country()
         name = name or typer.prompt(tr("Company name"))
@@ -246,6 +296,8 @@ def init(
         bic = bic if bic is not None else (prompt_validated("BIC/SWIFT", validate_bic) if iban else None)
         if vat_payer is None:
             vat_payer = typer.confirm(tr("Is the company a VAT payer?"), default=bool(vat_id))
+        contact = prompt_contact()
+        registration = prompt_registration(country)
     # Legacy --non-interactive CLI field flags default to SK. Other jurisdictions
     # in automated workflows must specify the country in --from YAML/JSON.
     country = (country if not non_interactive else "SK").upper()
@@ -275,10 +327,13 @@ def init(
                         "postal_code": postal_code or None, "country": country.upper()},
             "bank_accounts": ([{"id": "primary", "currency": "EUR", "iban": iban, "bic": bic}]
                               if iban else []),
+            "contact": contact,
+            "registration": registration,
         },
         "invoicing": {
             "currency": "EUR", "language": "sk", "due_days": 14,
             "numbering": {"format": "FV-{YYYY}-{NNNN}", "reset": "yearly"},
+            "display_contact": True, "display_registration": True,
         },
     }
     check_company(document)
@@ -475,7 +530,7 @@ def customer_add(
     ctx: typer.Context,
     name: Optional[str] = typer.Option(None, "--name"),
     customer_id: Optional[str] = typer.Option(None, "--id"),
-    country: str = typer.Option("SK", "--country"),
+    country: Optional[str] = typer.Option(None, "--country", help="For --non-interactive CLI use; otherwise asked first"),
     ico: Optional[str] = typer.Option(None, "--ico"),
     vat_id: Optional[str] = typer.Option(None, "--vat-id"),
     street: Optional[str] = typer.Option(None, "--street"),
@@ -487,7 +542,7 @@ def customer_add(
 ) -> None:
     root = root_from(ctx)
     if from_file is not None:
-        if any(v is not None for v in (name, ico, vat_id, street, city, postal_code)) or country != "SK":
+        if any(v is not None for v in (name, ico, vat_id, street, city, postal_code, country)):
             raise FirmanderError("INPUT_CONFLICT", "--from cannot be combined with customer detail flags", 3)
         doc = load_document(from_file, fmt=input_format)
         if customer_id is not None and "id" in doc and doc["id"] != customer_id:
@@ -503,17 +558,48 @@ def customer_add(
         return
     if input_format != "auto":
         raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
-    if name is None and not non_interactive:
-        name = typer.prompt(tr("Customer name"))
+
+    # Interactive mode always starts with customer country, like 'init'.
+    # For scripts use --non-interactive with flags or --from YAML/JSON.
+    if not non_interactive:
+        if country is not None:
+            raise FirmanderError("INPUT_CONFLICT", "Interactive customer creation asks for country first; omit --country", 3)
+        country = prompt_country()
+        name = name or typer.prompt(tr("Customer name"))
+        id_label = tr("Company ID (IČO)") if country == "SK" else tr("Company ID")
+        tax_label = tr("Tax ID (DIČ)") if country == "SK" else tr("Tax ID")
+        vat_label = tr("VAT ID (IČ DPH)") if country == "SK" else tr("VAT ID")
+        ico = ico if ico is not None else prompt_validated(
+            id_label, lambda value: validate_ico(value, country))
+        # DIČ is supported in the data model without another long CLI flag.
+        dic = prompt_validated(tax_label, lambda value: validate_dic(value, country))
+        vat_id = vat_id if vat_id is not None else prompt_validated(
+            vat_label, lambda value: validate_vat_id(value, country))
+        street = street if street is not None else typer.prompt(tr("Street"), default="", show_default=False)
+        city = city if city is not None else typer.prompt(tr("City"), default="", show_default=False)
+        postal_code = postal_code if postal_code is not None else prompt_validated(
+            tr("Postal code"), lambda value: validate_postal_code(value, country))
+        contact = prompt_contact()
+    else:
+        country = (country or "SK").strip().upper()
+        dic = None
+        contact = None
+
     if not name or not name.strip():
         raise FirmanderError("CUSTOMER_NAME_REQUIRED", "Customer name is required", 3)
+    # Validate flagged values too: otherwise they would bypass immediate checks.
+    ico = validate_ico(ico, country)
+    dic = validate_dic(dic, country)
+    vat_id = validate_vat_id(vat_id, country)
+    postal_code = validate_postal_code(postal_code, country)
     customer_id = customer_id or slugify(name)
     doc = {
         "schema_version": 1, "id": customer_id, "name": name.strip(),
         "address": {"street": street, "city": city, "postal_code": postal_code,
-                    "country": country.upper()},
-        "identifiers": {"company_id": ico, "vat_id": vat_id},
+                    "country": country},
+        "identifiers": {"company_id": ico, "tax_id": dic, "vat_id": vat_id},
         "defaults": {"currency": "EUR", "language": "sk", "due_days": 14},
+        "contact": contact,
     }
     path = create_customer(root, doc)
     typer.echo(tr("Customer created.") + f" {customer_id} → {path}")

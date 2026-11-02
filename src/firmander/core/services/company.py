@@ -5,11 +5,13 @@ from typing import Any
 
 from firmander.core.config import register_company
 from firmander.core.errors import FirmanderError
+from firmander.core.contact import normalize_document_contact
 from firmander.core.validation import check_company
 
 
 def create_company(company_id: str, root: Path, data: dict[str, Any]) -> Path:
     check_company(data)
+    normalize_document_contact(data)
     doc_id = data["company"]["id"]
     if doc_id != company_id:
         raise FirmanderError("COMPANY_ID_MISMATCH",

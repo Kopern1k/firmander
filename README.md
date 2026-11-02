@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a3 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
+> **Status: v0.1.0a8 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
 
 ## Installation (Linux)
 
@@ -25,8 +25,8 @@ Create an s.r.o. using a **custom path**:
 
 ```bash
 firmander init --company moja-sro --data-dir /data/business/sro \
-    --name 'Example s.r.o.' --ico 12345678 --vat-id SK1234567890 \
-    --vat-payer --iban SK0000000000000000000000 --bic EXAMSKBX --non-interactive
+    --name 'Example s.r.o.' --ico 12345679 --vat-id SK1234567990 \
+    --vat-payer --iban SK6807200002891987426353 --bic EXAMSKBX --non-interactive
 
 # Another company, with completely separate data:
 firmander init --company zivnost --data-dir /mnt/documents/zivnost \
@@ -68,9 +68,9 @@ company:
   country: SK
   legal_form: sro
   identifiers:
-    company_id: '00123456'
-    tax_id: '0123456789'
-    vat_id: SK0123456789
+    company_id: '12345679'
+    tax_id: '1234567990'
+    vat_id: SK1234567990
   tax:
     vat_payer: true
   address:
@@ -81,12 +81,13 @@ company:
   bank_accounts:
     - id: primary
       currency: EUR
-      iban: SK00EXAMPLE
+      iban: SK6807200002891987426353
       bic: EXAMSKBX
 ```
 
-The above example uses **placeholder** identifiers; there is no IBAN/registry
-verification yet. For complete examples including invoice defaults see `examples/`.
+The above example uses **synthetic test** identifiers and bank details.
+IBAN check digits and Slovak IČO check digits are validated offline, but
+actual business registration and bank-account ownership are not verified. For complete examples including invoice defaults see `examples/`.
 
 Files with `.yaml`, `.yml` and `.json` are detected automatically. With stdin
 (`--from -`), provide `--input-format json` or `--input-format yaml` when needed.
@@ -204,3 +205,19 @@ firmander --lang en init --company firma_de  # choose DE at the first prompt
 ```
 
 See `docs/CLI.md` for validation scope and test instructions.
+
+
+### Contact details and company register
+
+Firmander accepts optional contact details (`phone`, `email`) for both a
+company and its customers. Phones must be written with `+` and the
+international calling code (e.g. `+421 903 123 456`) and are stored in a
+compact E.164-like form. The profile of a registered company can also contain
+`registration.register_name`, `authority`, `section`, `entry_number` and an
+optional list of `representatives`; registration field labels adapt to the
+company country in the interactive wizard. This is offline syntax validation,
+not online verification of a legal entity or telephone number.
+
+`invoicing.display_contact` and `invoicing.display_registration` default to
+`true` and are reserved for the future PDF renderer; no PDF invoices are
+produced by this version.

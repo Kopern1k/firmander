@@ -41,7 +41,18 @@ company:
       currency: EUR
       iban: SK0000000000000000000000
       bic: EXAMSKBX
+  contact:
+    phone: '+421903123456'
+    email: info@example.sk
+  registration:
+    register_name: Obchodný register
+    authority: Mestský súd Bratislava III
+    section: Sro
+    entry_number: 92619/B
+    representatives: []
 invoicing:
+  display_contact: true
+  display_registration: true
   currency: EUR
   language: sk
   due_days: 14
@@ -66,6 +77,9 @@ address:
 identifiers:
   company_id: null
   vat_id: DE123456789
+contact:
+  phone: '+49301234567'
+  email: support@example.de
 defaults:
   currency: EUR
   language: de
@@ -73,6 +87,38 @@ defaults:
 ```
 
 Customer IDs are stable human-friendly names. The file basename and `id` must match. Reserved for invoices: on issue the customer/supplier details are copied as a snapshot rather than referenced dynamically.
+
+## Contact details and business registration (v0.1.0a8)
+
+`company.contact` and `customer.contact` are optional mappings with `phone` and
+`email`. A phone **must** start with `+` and have 7–15 digits after removing
+spaces, parentheses and hyphens; it is stored in E.164-like compact form
+(e.g. `+421903123456`). National or local formats such as `0903 123 456` are
+rejected. This is an **offline structural check**, not proof that a number is
+assigned or valid under each country's full numbering plan. Email checks are
+syntactic, without verifying a mailbox or DNS records.
+
+`company.registration` uses one portable schema rather than SK-only keys:
+
+| Country | `register_name` | `authority` | `section` | `entry_number` |
+| --- | --- | --- | --- | --- |
+| SK | Obchodný register | Mestský súd Bratislava III | Sro | 92619/B |
+| CZ | Obchodní rejstřík | Rejstříkový soud | C | 12345 |
+| DE | Handelsregister | Amtsgericht Berlin | HRB | 123456 B |
+| AT | Firmenbuch | Handelsgericht Wien | (optional) | FN 123456a |
+
+These are illustrative entries, **not verified real companies**. Field labels
+vary during interactive setup; registration entries themselves are not yet
+checked against public registers. `registration.representatives` can optionally
+hold names where national rules require them on business correspondence. Older
+files without contact/registration remain valid (schema version stays `1`).
+
+The company-wide `invoicing.display_contact` and
+`invoicing.display_registration` flags default to `true`. They declare the
+intended *future* PDF presentation; the invoice/PDF renderer and immutable
+issued-invoice snapshots are **not implemented yet**. Supplier contact and
+registration details will be frozen into the issued document snapshot when
+that module is built. Customer contacts are not displayed by default.
 
 ## Lifecycle — `<root>/lifecycle.yaml`
 

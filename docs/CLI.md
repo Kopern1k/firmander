@@ -22,7 +22,7 @@ firmander --company ID company validate
 firmander --company ID company status [--format json]
 firmander --company ID company pause --from YYYY-MM-DD [--until YYYY-MM-DD]
 firmander --company ID company resume --on YYYY-MM-DD
-firmander --company ID customer add --name NAME [--id ID] [--non-interactive]
+firmander --company ID customer add [--name NAME] [--id ID] [--non-interactive]
 firmander --company ID customer list [--format json]
 firmander --company ID customer show ID [--format json]
 firmander --company ID customer edit ID
@@ -82,3 +82,34 @@ firmander init --company firma_de --from company-de.yaml --non-interactive
 The interactive country list displays common examples, not a guarantee that
 country-specific identifier checks exist. Currently SK identifiers have special
 checks; general IBAN/BIC validators work across countries.
+
+## Customer creation and country-specific checks
+
+`firmander --company sro customer add` asks for **customer country first**,
+independently of the issuing company. Use `?` for common ISO country codes.
+Interactive prompts validate IČO, DIČ, IČ DPH and PSČ immediately and retry
+the incorrect field; `--from` YAML/JSON and `customer edit` validate through the
+same Pydantic model. The optional customer `identifiers.tax_id` field is stored
+when provided interactively or by YAML/JSON.
+
+Existing scripted flags remain supported with `--non-interactive`. Country
+`--country` is accepted there only, not for interactive creation. There is no
+new `--dic` CLI flag: prefer `--from` for structured import. Checks for SK
+identifiers are currently offline format/check-digit checks, *not* business
+registration or VIES checks. For other countries, national identifier rules
+are not yet implemented; basic country and postal code validation applies.
+
+
+## Contact and registry questions (v0.1.0a8)
+
+Interactive `init` asks for optional phone and email, then portable business
+registration fields (register name, court/authority, section/type, file/entry
+number). Country-specific labels are provided for SK, CZ, DE and AT. The
+`customer add` wizard also asks for optional phone and email. Phones require an
+international `+` prefix, and invalid values are re-prompted immediately.
+
+For scripted workflows, set `company.contact`, `company.registration` or
+`contact` under a customer in a `--from` YAML/JSON file. Existing CLI field
+flags are not expanded for every additional data-model property. Imported
+contacts receive the same validation and normalized storage as typed contacts.
+All existing documents without these optional fields remain valid.

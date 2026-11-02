@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "firmander"
-version = "0.1.0a4"
+version = "0.1.0a8"
 description = "Local-first, multi-company business document toolkit"
 readme = "README.md"
 requires-python = ">=3.11"

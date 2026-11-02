@@ -77,7 +77,7 @@ def test_interactive_reprompts_immediately_and_sk_localization(runner, sandbox):
         'abcd', '81108',
         'sdasdd', 'SK6807200002891987426353',
         'dsada', 'TATRSKBX',
-        'y',
+        'y', *([''] * 6),
     ]) + '\n'
     result = runner.invoke(app, ['--lang', 'sk', 'init', '--company', 'test_sro'], input=inputs)
     assert result.exit_code == 0, f'{result.output}\n{result.exception}'
@@ -99,7 +99,7 @@ def test_country_is_first_question_and_help_list(runner, sandbox):
     # Country is asked before the company name, with '?' listing common choices.
     result = runner.invoke(app, [
         '--lang', 'sk', 'init', '--company', 'demo',
-    ], input='?\nDE\nExample GmbH\n\n\n\nStreet 1\nBerlin\n10115\n\nn\n')
+    ], input='?\nDE\nExample GmbH\n\n\n\nStreet 1\nBerlin\n10115\n\nn\n' + '\n' * 6)
     assert result.exit_code == 0, f'{result.output}\n{result.exception}'
     assert result.output.index('Krajina (ISO kód)') < result.output.index('Názov firmy')
     assert 'DE' in result.output and 'Germany' not in result.output  # localized
@@ -113,7 +113,7 @@ def test_country_is_first_question_and_help_list(runner, sandbox):
 def test_invalid_country_reprompt(runner, sandbox):
     result = runner.invoke(app, [
         'init', '--company', 'demo',
-    ], input='123\nSK\nExample s.r.o.\n\n\n\n\n\n\n\nn\n')
+    ], input='123\nSK\nExample s.r.o.\n\n\n\n\n\n\n\nn\n' + '\n' * 6)
     assert result.exit_code == 0, f'{result.output}\n{result.exception}'
     assert 'COUNTRY_INVALID' in result.output
     assert result.output.count('Country (ISO code)') >= 2

@@ -40,7 +40,7 @@ def test_interactive_vat_and_bic_prompts(runner, sandbox):
     # country, name, IČO, DIČ, IČ DPH, street, city, post, IBAN, BIC, VAT confirmation
     result = runner.invoke(app, ["init", "--company", "firma1"], input=(
         "SK\nExample s.r.o.\n12345679\n1234567990\nSK1234567990\n"
-        "Hlavna 1\nTrnava\n91701\nSK6807200002891987426353\nTATRSKBX\ny\n"
+        "Hlavna 1\nTrnava\n91701\nSK6807200002891987426353\nTATRSKBX\ny\n" + "\n" * 6
     ))
     assert result.exit_code == 0, result.output
     assert "BIC/SWIFT" in result.output
