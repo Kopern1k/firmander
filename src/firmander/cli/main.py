@@ -12,6 +12,15 @@ from typing import Any, Optional
 
 import typer
 
+# Typer 0.26+ uses its own Click compatibility layer. Earlier releases use
+# Click's exceptions directly. Handle both without enabling Rich tracebacks.
+try:
+    from typer._click.exceptions import ClickException as TyperClickException
+    from typer._click.exceptions import MissingParameter as TyperMissingParameter
+except ImportError:  # pragma: no cover - compatibility with older Typer
+    from click.exceptions import ClickException as TyperClickException
+    from click.exceptions import MissingParameter as TyperMissingParameter
+
 from firmander.core.company import (
     company_doc, lifecycle_doc, pause_company, resume_company, status_info,
 )
@@ -46,7 +55,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a3")
+        typer.echo("Firmander 0.1.0a4")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -467,8 +476,24 @@ def main() -> None:
     except FirmanderError as exc:
         typer.echo(f"ERROR [{exc.code}]: {tr(str(exc))}", err=True)
         raise SystemExit(exc.exit_code) from exc
+    except TyperClickException as exc:
+        # A missing or malformed CLI argument is an ordinary user error,
+        # not a software failure. Do not expose Python/Rich tracebacks.
+        if isinstance(exc, TyperMissingParameter):
+            flags = getattr(exc.param, "opts", ())
+            if flags:
+                message = f"Missing required option: {flags[0]}"
+            else:
+                message = str(exc)
+        else:
+            message = str(exc)
+        typer.echo(f"ERROR [CLI_USAGE]: {message}", err=True)
+        command_path = getattr(getattr(exc, "ctx", None), "command_path", None)
+        if command_path:
+            typer.echo(f"Try '{command_path} --help' for usage.", err=True)
+        raise SystemExit(exc.exit_code) from None
     except typer.Exit as exc:
-        raise SystemExit(exc.exit_code) from exc
+        raise SystemExit(exc.exit_code) from None
 
 
 if __name__ == "__main__":

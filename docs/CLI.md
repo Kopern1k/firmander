@@ -31,7 +31,7 @@ firmander config show [--format json]
 
 Option `--data-dir PATH` resolves a company without registry registration, and is an alternative to `--company`. `FIRMANDER_DATA_DIR` may be used if neither explicit CLI option is provided; it overrides a saved default. It is not used when `--company` is passed. `--version` prints the version.
 
-Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, `5` filesystem/YAML read error. Typer may use a separate non-zero code for parse failures.
+Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, `5` filesystem/YAML read error. Missing required CLI options and malformed CLI arguments produce a concise error (no Python traceback) and exit status `2`. For example, `firmander init` requires `--company ID`; use `firmander init --help` to see its options.
 
 `--format json` produces a stable schema of ASCII-English field names and values. Machine consumers should not parse localized human-readable output.
 
