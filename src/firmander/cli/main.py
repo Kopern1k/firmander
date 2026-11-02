@@ -77,6 +77,34 @@ def localized_error(exc: FirmanderError) -> str:
     return tr(message)
 
 
+# Common country choices for a compact onboarding hint. Other ISO alpha-2
+# codes are accepted; country-specific identifier validation currently exists
+# only for SK. The full list is intentionally *not* a list of validated countries.
+COUNTRY_EXAMPLES = (
+    ("SK", "Slovakia"), ("CZ", "Czechia"), ("AT", "Austria"),
+    ("DE", "Germany"), ("PL", "Poland"), ("HU", "Hungary"),
+    ("FR", "France"), ("IT", "Italy"), ("ES", "Spain"),
+    ("NL", "Netherlands"), ("BE", "Belgium"), ("CH", "Switzerland"),
+    ("GB", "United Kingdom"),
+)
+
+
+def prompt_country() -> str:
+    """Country is the first onboarding answer; '?' lists common ISO codes."""
+    typer.echo(tr("Enter '?' to show common country codes."))
+    while True:
+        proposed = typer.prompt(tr("Country (ISO code)"), default="SK").strip().upper()
+        if proposed in ("?", "LIST", "HELP"):
+            typer.echo(tr("Common country codes (examples):"))
+            for code, name in COUNTRY_EXAMPLES:
+                typer.echo(f"  {code}  {tr(name)}")
+            typer.echo(tr("Other ISO 3166-1 alpha-2 country codes can also be entered."))
+            continue
+        if len(proposed) == 2 and proposed.isalpha() and proposed.isascii():
+            return proposed
+        typer.echo(f"ERROR [COUNTRY_INVALID]: {tr('Country must be a two-letter ISO code.')}", err=True)
+
+
 def prompt_validated(label: str, validator, *, allow_empty: bool = True) -> str | None:
     """Validate after EACH answer and ask again rather than restarting init.
 
@@ -152,7 +180,6 @@ def init(
     company: str = typer.Option(..., "--company", help="Unique local alias"),
     data_dir: Optional[Path] = typer.Option(None, "--data-dir"),
     name: Optional[str] = typer.Option(None, "--name"),
-    country: Optional[str] = typer.Option(None, "--country"),
     legal_form: str = typer.Option("sro", "--legal-form"),
     ico: Optional[str] = typer.Option(None, "--ico"),
     dic: Optional[str] = typer.Option(None, "--dic"),
@@ -182,7 +209,7 @@ def init(
     if from_file is not None:
         # Do not silently merge CLI flags and the external document: one source of truth.
         if any(v is not None for v in (name, ico, dic, vat_id, vat_payer, street,
-                                       city, postal_code, iban, bic)) or country is not None or legal_form != "sro":
+                                       city, postal_code, iban, bic)) or legal_form != "sro":
             raise FirmanderError("INPUT_CONFLICT", "--from cannot be combined with company detail flags", 3)
         document = load_document(from_file, fmt=input_format)
         if not isinstance(document.get("company"), dict):
@@ -200,13 +227,7 @@ def init(
     if input_format != "auto":
         raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
     if not non_interactive:
-        if country is None:
-            while True:
-                proposed = typer.prompt(tr("Country (ISO code)"), default="SK").strip().upper()
-                if len(proposed) == 2 and proposed.isalpha() and proposed.isascii():
-                    country = proposed
-                    break
-                typer.echo(f"ERROR [COUNTRY_INVALID]: {tr('Country must be a two-letter ISO code.')}", err=True)
+        country = prompt_country()
         name = name or typer.prompt(tr("Company name"))
         id_label = tr("Company ID (IČO)") if country == "SK" else tr("Company ID")
         tax_label = tr("Tax ID (DIČ)") if country == "SK" else tr("Tax ID")
@@ -225,7 +246,9 @@ def init(
         bic = bic if bic is not None else (prompt_validated("BIC/SWIFT", validate_bic) if iban else None)
         if vat_payer is None:
             vat_payer = typer.confirm(tr("Is the company a VAT payer?"), default=bool(vat_id))
-    country = (country or "SK").upper()
+    # Legacy --non-interactive CLI field flags default to SK. Other jurisdictions
+    # in automated workflows must specify the country in --from YAML/JSON.
+    country = (country if not non_interactive else "SK").upper()
     # The same validators protect unattended CLI use; prompts cannot bypass them.
     ico = validate_ico(ico, country)
     dic = validate_dic(dic, country)

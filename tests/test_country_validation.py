@@ -95,19 +95,42 @@ def test_interactive_reprompts_immediately_and_sk_localization(runner, sandbox):
     assert doc['company']['tax']['vat_payer'] is True
 
 
-def test_explicit_country_skips_country_prompt(runner, sandbox):
+def test_country_is_first_question_and_help_list(runner, sandbox):
+    # Country is asked before the company name, with '?' listing common choices.
     result = runner.invoke(app, [
-        '--lang', 'en', 'init', '--company', 'demo', '--country', 'DE',
-    ], input='Example GmbH\n\n\n\nStreet 1\nBerlin\n10115\n\nn\n')
+        '--lang', 'sk', 'init', '--company', 'demo',
+    ], input='?\nDE\nExample GmbH\n\n\n\nStreet 1\nBerlin\n10115\n\nn\n')
     assert result.exit_code == 0, f'{result.output}\n{result.exception}'
-    assert 'Country (ISO code)' not in result.output
-    assert 'Company ID' in result.output
+    assert result.output.index('Krajina (ISO kód)') < result.output.index('Názov firmy')
+    assert 'DE' in result.output and 'Germany' not in result.output  # localized
+    assert 'Nemecko' in result.output
     assert 'IČO' not in result.output
+    assert 'Company ID' not in result.output  # Slovak interface uses generic translated label
+    company = read_yaml(sandbox / 'xdg-data' / 'firmander' / 'demo' / 'company.yaml')
+    assert company['company']['country'] == 'DE'
+
+
+def test_invalid_country_reprompt(runner, sandbox):
+    result = runner.invoke(app, [
+        'init', '--company', 'demo',
+    ], input='123\nSK\nExample s.r.o.\n\n\n\n\n\n\n\nn\n')
+    assert result.exit_code == 0, f'{result.output}\n{result.exception}'
+    assert 'COUNTRY_INVALID' in result.output
+    assert result.output.count('Country (ISO code)') >= 2
+
+
+def test_init_country_flag_removed(runner):
+    result = runner.invoke(app, ['init', '--help'])
+    assert result.exit_code == 0
+    assert '--country' not in result.output
+    result = runner.invoke(app, ['init', '--company', 'demo', '--country', 'DE'])
+    assert result.exit_code != 0
+    assert 'No such option' in result.output
 
 
 def test_noninteractive_bad_data_rejected_before_write(runner, sandbox):
     result = runner.invoke(app, ['init', '--company', 'bad', '--name', 'Bad s.r.o.',
-                                 '--country', 'SK', '--ico', '12345678', '--non-interactive'])
+                                 '--ico', '12345678', '--non-interactive'])
     assert result.exit_code != 0
     assert not (sandbox / 'xdg-data' / 'firmander' / 'bad' / 'company.yaml').exists()
 

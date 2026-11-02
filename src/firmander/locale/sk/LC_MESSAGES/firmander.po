@@ -135,3 +135,51 @@ msgstr "Časť banky a účtu slovenského IBAN musí obsahovať číslice"
 
 msgid "BIC/SWIFT must contain 8 or 11 valid characters"
 msgstr "BIC/SWIFT musí obsahovať 8 alebo 11 platných znakov"
+
+msgid "Enter '?' to show common country codes."
+msgstr "Pre zoznam bežných kódov krajín zadajte '?'."
+
+msgid "Common country codes (examples):"
+msgstr "Bežné kódy krajín (príklady):"
+
+msgid "Other ISO 3166-1 alpha-2 country codes can also be entered."
+msgstr "Možno zadať aj ďalšie dvojpísmenové kódy krajín podľa ISO 3166-1."
+
+msgid "Slovakia"
+msgstr "Slovensko"
+
+msgid "Czechia"
+msgstr "Česko"
+
+msgid "Austria"
+msgstr "Rakúsko"
+
+msgid "Germany"
+msgstr "Nemecko"
+
+msgid "Poland"
+msgstr "Poľsko"
+
+msgid "Hungary"
+msgstr "Maďarsko"
+
+msgid "France"
+msgstr "Francúzsko"
+
+msgid "Italy"
+msgstr "Taliansko"
+
+msgid "Spain"
+msgstr "Španielsko"
+
+msgid "Netherlands"
+msgstr "Holandsko"
+
+msgid "Belgium"
+msgstr "Belgicko"
+
+msgid "Switzerland"
+msgstr "Švajčiarsko"
+
+msgid "United Kingdom"
+msgstr "Spojené kráľovstvo"

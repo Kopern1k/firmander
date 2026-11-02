@@ -110,11 +110,20 @@ def test_name_only_fallback_detects_duplicate(runner, sandbox):
 def test_same_ico_in_different_countries_allowed(runner, sandbox):
     assert runner.invoke(app, [
         "init", "--company", "sk", "--name", "SK Company", "--ico", "00123455",
-        "--country", "SK", "--non-interactive"
+        "--non-interactive"
     ]).exit_code == 0
+    from pathlib import Path
+    import json
+    source = Path(sandbox) / "cz-company.json"
+    source.write_text(json.dumps({
+        "schema_version": 1,
+        "company": {"id": "cz", "name": "CZ Company", "country": "CZ",
+                    "identifiers": {"company_id": "00123455"},
+                    "address": {"country": "CZ"},
+                    "tax": {"vat_payer": False}},
+    }), encoding="utf-8")
     assert runner.invoke(app, [
-        "init", "--company", "cz", "--name", "CZ Company", "--ico", "00123455",
-        "--country", "CZ", "--non-interactive"
+        "init", "--company", "cz", "--from", str(source), "--non-interactive"
     ]).exit_code == 0
 
 

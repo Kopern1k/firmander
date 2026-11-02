@@ -41,13 +41,15 @@ If init identifies an existing company, interactive mode asks: edit, unregister 
 
 ## Company onboarding and field validation
 
-Country is the first interactive question (default `SK`), unless supplied with
-`--country SK`.  The command language is selected independently from the company
-country:
+Country is **always the first question** for interactive `init` (default `SK`).
+Enter `?` to list common country codes and select, for example, `DE`. The `init`
+command intentionally has **no `--country` flag**. The command language is
+selected independently from the company country:
 
 ```bash
 firmander --lang sk init --company moja_sro
-firmander --lang en init --company firma_de --country DE
+firmander --lang en init --company firma_de
+# At the first prompt, enter DE (or ? to list common countries).
 firmander --lang sk company list
 ```
 
@@ -69,3 +71,14 @@ For other countries the company identifiers have no country-specific validators
 yet; IBAN/BIC can still be validated. Passing checks cannot prove the business
 exists, owns the bank account, or is currently registered for VAT. VIES and SK
 registry lookups are separate future online validation features.
+
+To initialize a company without prompts and without relying on the `SK` legacy
+default, put the desired country in the input file:
+
+```bash
+firmander init --company firma_de --from company-de.yaml --non-interactive
+```
+
+The interactive country list displays common examples, not a guarantee that
+country-specific identifier checks exist. Currently SK identifiers have special
+checks; general IBAN/BIC validators work across countries.
