@@ -1,0 +1,56 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: sk\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n>=2 && n<=4 ? 1 : 2);\n"
+
+msgid "No records."
+msgstr "Žiadne záznamy."
+
+msgid "Company name"
+msgstr "Názov firmy"
+
+msgid "Street"
+msgstr "Ulica"
+
+msgid "City"
+msgstr "Mesto"
+
+msgid "Postal code"
+msgstr "PSČ"
+
+msgid "Company initialized."
+msgstr "Firma bola inicializovaná."
+
+msgid "No default company selected automatically."
+msgstr "Predvolená firma nebola nastavená automaticky."
+
+msgid "Default company set."
+msgstr "Predvolená firma bola nastavená."
+
+msgid "Default company cleared."
+msgstr "Predvolená firma bola zrušená."
+
+msgid "Company saved."
+msgstr "Údaje firmy boli uložené."
+
+msgid "Company configuration valid."
+msgstr "Konfigurácia firmy je platná."
+
+msgid "WARNING: Planned business resumption is approaching or overdue."
+msgstr "UPOZORNENIE: Blíži sa alebo uplynul plánovaný dátum obnovenia podnikania."
+
+msgid "Company profile paused (internal status only)."
+msgstr "Profil firmy bol pozastavený (iba interný stav aplikácie)."
+
+msgid "Company profile resumed (internal status only)."
+msgstr "Profil firmy bol obnovený (iba interný stav aplikácie)."
+
+msgid "Customer name"
+msgstr "Názov zákazníka"
+
+msgid "Customer created."
+msgstr "Zákazník bol vytvorený."
+
+msgid "Customer saved."
+msgstr "Údaje zákazníka boli uložené."

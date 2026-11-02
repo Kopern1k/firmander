@@ -1,0 +1,109 @@
+# YAML data model — initial version
+
+All YAML documents have `schema_version: 1`. String identifiers are never interpreted as integers. Stable machine-readable keys are English, regardless of UI translation.
+
+## User registry — `~/.config/firmander/config.yaml`
+
+```yaml
+schema_version: 1
+default_company: null
+companies:
+  moja-sro:
+    data_dir: /data/business/sro
+  zivnost:
+    data_dir: /mnt/documents/zivnost
+```
+
+This file contains only aliases and paths. The optional default is *not* set by `init`. `company use` changes it explicitly.
+
+## Company data — `<root>/company.yaml`
+
+```yaml
+schema_version: 1
+company:
+  id: moja-sro
+  name: Example s.r.o.
+  country: SK
+  legal_form: sro
+  identifiers:
+    company_id: '12345678'
+    tax_id: '1234567890'
+    vat_id: SK1234567890
+  tax:
+    vat_payer: true
+  address:
+    street: Hlavná 15
+    city: Trnava
+    postal_code: '91701'
+    country: SK
+  bank_accounts: []
+invoicing:
+  currency: EUR
+  language: sk
+  due_days: 14
+  numbering:
+    format: FV-{YYYY}-{NNNN}
+    reset: yearly
+```
+
+These are metadata/configuration values, not automatically proof of legal or VAT status. IDs are local alphanumeric slugs (2–64 chars, lowercase ASCII, digits and `_-`). Company `id` cannot be changed by `company edit`; a company can be moved to another path without changing it.
+
+## Customer data — `<root>/customers/<id>.yaml`
+
+```yaml
+schema_version: 1
+id: yttro
+name: Example GmbH
+address:
+  street: Hauptstraße 10
+  city: Berlin
+  postal_code: '10115'
+  country: DE
+identifiers:
+  company_id: null
+  vat_id: DE123456789
+defaults:
+  currency: EUR
+  language: de
+  due_days: 30
+```
+
+Customer IDs are stable human-friendly names. The file basename and `id` must match. Reserved for invoices: on issue the customer/supplier details are copied as a snapshot rather than referenced dynamically.
+
+## Lifecycle — `<root>/lifecycle.yaml`
+
+```yaml
+schema_version: 1
+operational:
+  status: paused
+suspensions:
+  - from: '2026-09-01'
+    until: '2027-09-01'
+    note: Example pause
+    resumed_on: null
+reminders:
+  before_resume_days: [90, 30, 7]
+  tasks: []
+```
+
+The status is internal application metadata. There is no automatic legal-status change or background reminder. A future jurisdiction-aware compliance module will provide a checked reminder checklist.
+
+## Future invoice documents
+
+A **proposal, not an implementation contract**:
+
+- One active draft per company/numbering series in MVP; queue items have human-readable filenames and **no final invoice number**.
+- Draft shows the next provisional number; it may be reused if draft is canceled before issue.
+- On issue: validate, lock, allocate final number, freeze all party/price/tax data, produce validated XML, commit immutable bundle.
+- Final filenames contain `invoice_number + issue_date` and can be identified even if folders are lost:
+
+```text
+documents/issued/FV-2027-0003_2027-02-15/
+  FV-2027-0003_2027-02-15.yaml
+  FV-2027-0003_2027-02-15.xml
+  FV-2027-0003_2027-02-15.sha256
+```
+
+No PDF persistence is required. Preview will generate disposable PDF from the same normalized model (issued PDF from final XML).
+
+All issuing rules and legal validation will be implemented and regression-tested *before* any real invoice may be created.

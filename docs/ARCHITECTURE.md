@@ -1,0 +1,54 @@
+# Firmander architecture — v0.1 alpha
+
+## Invariants
+
+- **Local-first**: no HTTP server, service, cloud account or database required.
+- **Multi-company**: each company has an independent data directory, immutable internal alias and numbering namespaces.
+- **Explicit scope**: company-local operations require `--company`, `--data-dir` or an explicitly saved default; never implicitly use the only profile or most recently used profile.
+- **No hidden financial state**: YAML is human-readable. Writes are atomic and surrounded by advisory `flock` for read–modify–write operations.
+- **Normalized boundaries**: CLI is a client of domain operations; future GUI/AI importers should call the same core interfaces, not manipulate folders independently.
+- **Originals preserved**: once invoices are introduced, final XML and incoming originals must be archived unchanged.
+
+## Current modules
+
+```text
+CLI (Typer) --> CompanyRegistry --> company data root
+                      |                  |
+  translations         |                  +--> company.yaml
+                      |                  +--> lifecycle.yaml
+                      |                  +--> customers/<slug>.yaml
+                      |                  +--> documents/{issued,received}/ (reserved)
+                      |
+                 XDG config.yaml
+```
+
+`core/storage.py` provides `read_yaml`, `write_yaml` and Linux advisory file locks. `core/config.py` resolves company roots. `core/company.py` manages company metadata and lifecycle. `core/customers.py` manages customer records. `cli/main.py` maps these operations to user commands.
+
+## Future modules (interfaces, not implemented)
+
+```text
+InvoiceEngine --> DocumentRepository (filesystem first, SQLite optional later)
+      |--> TaxRules (jurisdiction + effective dates)
+      |--> Renderers (HTML/PDF)
+      |--> Exporters (UBL/Peppol BIS)
+
+ReceivedImporter (XML/PDF/e-mail) --> DocumentRepository
+DeliveryAdapter (SAPI-SK: sandbox, production) --> Issued XML
+AccountingExporter (BIS bundle, POHODA export) --> Existing originals
+Statistics --> Validated documents + Historical monthly aggregate
+Compliance --> Statistics + jurisdictional rules
+OpenClaw --> Ingestion CLI only, no permission to issue/send
+```
+
+## Persistence guarantees
+
+- One active process can edit under a company lock; concurrent mutating operations serialize on the same local filesystem.
+- YAML files are first written to a temporary file in the same directory, `fsync`ed and atomically renamed; their containing directory is also `fsync`ed.
+- YAML parsing uses `SafeLoader` with duplicate-key detection and no arbitrary Python objects.
+- No claim of ACID transactions across several files yet. `init` can leave an unregistered directory if the process crashes after writing the company but before updating the global registry. Recovery tooling must address this before invoice issue is implemented.
+- Network filesystems may not offer local-disk-equivalent durability/locking. No multi-host support is claimed.
+- Checksum files and backups are planned before issuing immutable documents; neither SHA-256 nor Git replaces independent off-site backups.
+
+## Security model
+
+Company data is placed under mode-0700 directories, generated YAML files mode 0600. This is best-effort for POSIX systems; root, backups and inherited permissions are separate concerns. A future OpenClaw import module must be confined to ingestion rights and untrusted e-mail attachments. Do not store credentials in version-controlled YAML.

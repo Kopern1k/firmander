@@ -1,0 +1,15 @@
+schema_version: 1
+id: example-de
+name: Example GmbH
+address:
+  street: Beispielstraße 1
+  city: Berlin
+  postal_code: '10115'
+  country: DE
+identifiers:
+  company_id: null
+  vat_id: DE123456789
+defaults:
+  currency: EUR
+  language: de
+  due_days: 30
