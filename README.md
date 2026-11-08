@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a11 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
+> **Status: v0.1.0a14 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
 
 ## Invoice core — first implementation (v0.1.0a11)
 
@@ -61,9 +61,55 @@ firmander --company moja-sro invoice issue             # prompts for confirmatio
 firmander --company moja-sro invoice list
 ```
 
-Without `--from`, `invoice new` prompts for dates, customer ID and line items.
+Without `--from`, `invoice new` first asks for a customer ID. If there are
+no customers, it tells you; if the entered customer is unknown it immediately
+asks whether to create that customer **before** collecting invoice details.
+The customer entry uses the existing country-aware validation workflow.
+If you cancel the invoice after completing customer registration, the customer
+remains saved, but no invoice draft is created.
+
+The default supply date is the **last calendar day of the month preceding the
+chosen issue date**, e.g. issue `2026-11-08` → supply `2026-10-31` and issue
+`2027-01-03` → supply `2026-12-31`. It is a convenience value, **not** a
+legal determination of the taxable supply date; correct it if needed.
+
+### Interactive line items and service catalog (v0.1.0a14)
+
+Reusable templates are **company-local YAML** files in `<root>/services/`.
+They are optional; the `services/` directory is created automatically for new
+companies, and lazily for older company profiles.
+
+```bash
+firmander service add                        # asks ID, description, unit, price, VAT
+firmander service add --from examples/service.yaml
+firmander service list
+firmander service show firmware-development
+firmander service edit firmware-development  # $EDITOR; validates changes
+firmander invoice new
+```
+
+During invoice entry, type `?` at **Description / service ID** to see the
+catalog, then enter a service ID or list number (or any new description).
+The chosen template fills **unit, unit price and VAT rate**, but each field
+can be changed. Type `?` at the **Unit** prompt to list typical units (`h`,
+`pcs`, `day`, `kg`, `m`, `m2`, `km`, `service`); custom units such as `hr`
+are allowed. The order is **description → unit → quantity → price → VAT**.
+
+After each item a review displays each line's net amount and the overall
+net, VAT and gross totals, based on the invoice's actual rate-grouped
+`Decimal` calculations. Choose `[a]` add another item, `[e]` edit an item,
+`[d]` delete an item or `[f]` finish and save one draft. Nothing is
+persisted as an invoice draft until the wizard completes successfully.
+Services provide defaults only: their values are **copied** into the invoice
+and later catalog changes cannot rewrite an existing draft or issued record.
+For a company marked non-VAT-payer, the wizard rejects positive VAT rates
+immediately. For a VAT payer without a template, entering a VAT rate is
+required rather than silently defaulting to `0`.
+
 For `--from`, use YAML, JSON or `--from - --input-format json` for stdin.
-The customer must already exist: `customer add --from customer.yaml`.
+Noninteractive invoice input still requires an existing customer; templates
+are not referenced in the stored invoice model. Scripted users can create
+customers via `customer add --from customer.yaml`.
 
 Amounts are calculated with `Decimal`, line net values rounded to cents with
 `ROUND_HALF_UP`, and VAT grouped and rounded per supplied VAT rate. **VAT
@@ -76,6 +122,15 @@ YAML snapshot with `*.sha256` integrity sidecar. **No PDF, UBL, SAPI, Peppol,
 archival compliance or customer delivery is performed.** Treat issued records
 as experimental until statutory checks and compliant export are implemented.
 
+
+## CLI compatibility (v0.1.0a12)
+
+When using Typer 0.26+, Firmander does not require the external `click`
+package. Its CLI exceptions come from Typer's own compatibility backend.
+Earlier Typer versions, which depend on external Click, continue to use Click
+through Typer's supported exception classes. Pressing Ctrl+C / Ctrl+D while
+answering prompts exits without a Python traceback (code 130). Invalid CLI
+arguments result in a brief error (code 2).
 
 ## Installation (Linux)
 
@@ -169,15 +224,26 @@ of a VAT boolean), ambiguous IDs and unsafe YAML tags are rejected.
 `--from` is not merged with individual detail flags such as `--name`, `--iban`
 or `--vat-payer`; choose one input mode. The original detail flags remain for
 backward compatibility; interactive `init` still creates YAML. There is no
-automatic override, silent overwrite or auto-selection of a company.
+automatic override or silent overwrite of company data.
 
-The CLI **will not silently select the only company**. To explicitly allow commands without `--company`, set a default:
+With **exactly one registered company**, Firmander uses it automatically, so
+`firmander invoice list` works without `--company`. This choice is not stored.
+With **multiple companies**, explicitly choose a saved default using the
+terminal menu (arrow keys, Enter) or a direct command:
 
 ```bash
-firmander company use moja-sro
-firmander customer list
+firmander company list
+firmander company select             # interactive menu, * marks saved default
+firmander company select --simple    # numbered fallback
+firmander company select moja-sro    # useful in scripts
+firmander invoice list               # uses saved default
+firmander --company ina-sro invoice list  # temporary override
 firmander company clear-default
 ```
+
+The older `firmander company use moja-sro` remains supported. With multiple
+companies and no default, Firmander refuses to guess and suggests `company select`.
+
 
 You can access a copied company data directory without any registry entry:
 

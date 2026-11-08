@@ -23,11 +23,10 @@ def test_two_independent_company_profiles(runner, sandbox):
     assert not (b / "customers" / "yttro.yaml").exists()
 
 
-def test_company_selection_is_explicit_without_default(runner, sandbox):
+def test_single_company_is_selected_implicitly_without_default(runner, sandbox):
     make_company(runner, sandbox)
-    with pytest.raises(FirmanderError) as exc:
-        resolve_root(None, None)
-    assert exc.value.code == "COMPANY_REQUIRED"
+    assert resolve_root(None, None).name == "sro"
+    assert load_registry()["default_company"] is None  # no persistent side effect
     assert resolve_root("sro", None).name == "sro"
     with pytest.raises(FirmanderError) as exc:
         resolve_root("sro", sandbox / "anything")

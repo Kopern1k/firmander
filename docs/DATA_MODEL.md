@@ -280,3 +280,25 @@ checksum detects accidental modification but is not a signature or backup.
 A crash between writing the issued document and removing the draft is handled
 by an idempotent recovery path. This early phase does **not** produce a
 legally compliant electronic invoice, PDF or tax-declaration evidence.
+
+## Reusable service catalog (v0.1.0a14)
+
+Each company owns optional files in `<root>/services/<id>.yaml`:
+
+```yaml
+schema_version: 1
+id: firmware-development
+description: Vývoj firmvéru
+unit: h
+unit_price: '75.00'
+vat_rate: '23'
+```
+
+The catalog uses a strict Pydantic model and the same decimal restrictions as
+invoice lines. The currency is currently EUR, matching the initial invoice
+engine. A service is an **input template**, not a reference on the invoice:
+selection copies its data into an `InvoiceLine` and the resulting invoice
+retains its own editable `description`, `quantity`, `unit`, `unit_price`,
+`vat_rate`. This intentionally prevents later catalog changes affecting
+historical invoices. VAT rate is supplied by the user/template and is **not**
+legally checked for the service's tax classification.

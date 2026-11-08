@@ -1,0 +1,8 @@
+# Optional catalog of frequently billed services; not legal/tax advice.
+# Place through `firmander service add --from examples/service.yaml`.
+schema_version: 1
+id: firmware-development
+description: Vývoj firmvéru
+unit: h
+unit_price: '75.00'
+vat_rate: '23'

@@ -11,10 +11,12 @@
 
 ## v0.2 (next)
 
-- Defined invoice/line/party model with Decimal, tax category & money units.
-- Human-readable provisional numbering; one active draft per company; queue design.
-- Explicit transitions, crash-safe issue journal and recovery tools.
-- Tax rules for supported SK cases, validation fixtures, no silent inference of VAT.
+- **Implemented experimentally:** basic SK/EUR invoice/line model with Decimal,
+  configurable provisional numbering, one draft/company, local YAML issue,
+  and company-local reusable service templates + interactive wizard.
+- **Not yet implemented:** tax category and effective-date jurisdiction rules,
+  robust recovery/audit journal, multiple draft queue, standards-compliant XML.
+- Extend tests for legal VAT situations and ensure no silent inference of tax category.
 
 ## v0.3
 
@@ -36,3 +38,8 @@ v0.1.0a11: experimental SK/EUR invoice core and configurable inherited/yearly
 number sequences. Still pending: validated tax categories, credit notes,
 UBL/EN16931/Peppol conformance, PDF rendering, accounting export and
 delivery adapter.
+
+
+v0.1.0a14: customer-first invoice wizard, previous month-end supply date
+default, editable line summaries, optional `services/` catalog with YAML/JSON
+input, interactive service creation and SK translations. No UBL/PDF added.

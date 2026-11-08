@@ -18,7 +18,7 @@ def initialize_company(root: Path, doc: dict[str, Any]) -> None:
         if (root / "company.yaml").exists():
             raise FirmanderError("DATA_DIR_EXISTS", f"Company data already exists at {root}", 4)
         for subdir in (
-            "customers", "suppliers", "templates", "drafts", "queue", "documents/issued",
+            "customers", "suppliers", "services", "templates", "drafts", "queue", "documents/issued",
             "documents/received", "documents/quotations", "statistics/history", "exports", "imports"
         ):
             (root / subdir).mkdir(mode=0o700, parents=True, exist_ok=True)

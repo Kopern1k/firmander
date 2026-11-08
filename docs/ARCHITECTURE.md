@@ -1,10 +1,10 @@
-# Firmander architecture — v0.1.0a10 alpha
+# Firmander architecture — v0.1.0a14 alpha
 
 ## Invariants
 
 - **Local-first**: no HTTP server, service, cloud account or database required.
 - **Multi-company**: each company has an independent data directory, immutable internal alias and numbering namespaces.
-- **Explicit scope**: company-local operations require `--company`, `--data-dir` or an explicitly saved default; never implicitly use the only profile or most recently used profile.
+- **Deterministic scope**: explicit `--company`/`--data-dir` wins; otherwise an explicitly saved default is used; if none exists and exactly one company is registered, it is selected automatically. Never choose a random or most-recently-used profile.
 - **No hidden financial state**: YAML is human-readable. Writes are atomic and surrounded by advisory `flock` for read–modify–write operations.
 - **Normalized boundaries**: CLI is a client of domain operations; future GUI/AI importers should call the same core interfaces, not manipulate folders independently.
 - **Originals preserved**: once invoices are introduced, final XML and incoming originals must be archived unchanged.
@@ -17,7 +17,9 @@ CLI (Typer) --> CompanyRegistry --> company data root
   translations         |                  +--> company.yaml
                       |                  +--> lifecycle.yaml
                       |                  +--> customers/<slug>.yaml
-                      |                  +--> documents/{issued,received}/ (reserved)
+                      |                  +--> services/<slug>.yaml (optional catalog)
+                      |                  +--> drafts/<number>.draft.yaml
+                      |                  +--> documents/issued/... (local YAML + SHA256)
                       |
                  XDG config.yaml
 ```
@@ -71,3 +73,16 @@ per-company filesystem lock. `cli/main.py` is a thin presentation adapter.
 Issued YAML includes source snapshots and a SHA256 sidecar. No separate
 server, database or network request is involved. The alpha invoice path is
 not yet a Peppol/legal export implementation.
+
+## Invoice wizard and catalog (v0.1.0a14)
+
+`core/services_catalog.py` validates and stores reusable company-local service
+items. Catalog entries have no references into draft/issued records; the wizard
+copies fields from the selected template, then allows editing.
+`cli/main.py` shares the same customer-entry prompts between `customer add`
+and `invoice new`, preventing late `FILE_NOT_FOUND` errors during invoice entry.
+Supply-date default is previous month-end relative to selected issue date,
+with user override. The wizard renders an interim view from the same
+`core/invoice_models.calculate()` function used for `invoice check`.
+Invoice drafts are saved only at successful completion, while a newly created
+customer is persisted immediately as its own document.

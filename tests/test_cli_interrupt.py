@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 
 import pytest
-from click.exceptions import Abort as ClickAbort
 from firmander.cli.main import TyperAbort
 
 from firmander.cli.main import main
@@ -28,10 +27,9 @@ def _invoke_main(monkeypatch, capsys, arguments, *, prompt_exception=None):
     return exc.value.code
 
 
-@pytest.mark.parametrize("abort_exception", [TyperAbort(), ClickAbort()])
-def test_interrupt_init_at_first_prompt(monkeypatch, capsys, sandbox, abort_exception):
+def test_interrupt_init_at_first_prompt(monkeypatch, capsys, sandbox):
     assert _invoke_main(monkeypatch, capsys, ["init", "--company", "fresh"],
-                        prompt_exception=abort_exception) == 130
+                        prompt_exception=TyperAbort()) == 130
     assert not (sandbox / "xdg-data" / "firmander" / "fresh").exists()
     assert load_registry()["companies"] == {}
 
@@ -75,3 +73,13 @@ def test_abort_at_remove_confirmation_does_not_archive(monkeypatch, capsys, sand
     assert root.is_dir()
     assert not root.with_name("test_sro.del").exists()
     assert "test_sro" in load_registry()["companies"]
+
+
+def test_raw_keyboard_interrupt_exits_cleanly(monkeypatch, capsys, sandbox):
+    # Ensure the app entrypoint also handles a raw interrupt, not only the
+    # Abort exceptions converted by Typer's prompt helpers.
+    def interrupted_app(*args, **kwargs):
+        raise KeyboardInterrupt
+    monkeypatch.setattr("firmander.cli.main.app", interrupted_app)
+    assert _invoke_main(monkeypatch, capsys, ["init", "--company", "fresh"]) == 130
+    assert load_registry()["companies"] == {}

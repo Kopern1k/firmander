@@ -6,7 +6,12 @@ Global options (before the subcommand):
 firmander [--company ID | --data-dir PATH] [--lang auto|en|sk] COMMAND
 ```
 
-No implicit selection if default_company is `null`.
+Company selection order: explicit `--company`/`--data-dir` (or `FIRMANDER_DATA_DIR`),
+saved `default_company`, then the **sole registered company** when exactly one exists.
+The one-company fallback does **not** persist `default_company`. With two or
+more registered companies and no saved default, the command fails with
+`COMPANY_REQUIRED` and points to `firmander company select`. No interactive
+prompt appears unexpectedly in automation.
 
 ```text
 firmander init --company ID [--data-dir PATH] [--name NAME] [--vat-payer|--no-vat-payer] [--iban IBAN --bic BIC] [--new] [--non-interactive]
@@ -15,7 +20,8 @@ firmander company list [--format json]
 firmander company attach --company ID --data-dir PATH
 firmander company remove ID [--yes] [--replace-archive]  # move data root to <root>.del
 firmander company restore --company ID [--data-dir PATH]  # restore <root>.del
-firmander company use ID
+firmander company select [ID] [--simple]  # arrow-key menu, or numbered fallback
+firmander company use ID                # older noninteractive spelling
 firmander company clear-default
 firmander --company ID company show [--format json]
 firmander --company ID company edit
@@ -29,6 +35,15 @@ firmander --company ID customer show ID [--format json]
 firmander --company ID customer edit ID
 firmander config show [--format json]
 ```
+
+`company select` chooses and stores a default in the XDG config. On an interactive
+Linux TTY with a usable `TERM`, use ↑/↓ and Enter; Esc or `q` cancel without
+changing the default. `*` indicates the previously saved default and `>` marks
+the highlighted row. `--simple` offers a numbered menu without curses. On
+non-TTY input the numbered menu is used; for scripts prefer `company select ID`
+or the older `company use ID`. `company list` shows `*` next to the effective
+company (saved default or sole registered company). JSON output retains its
+previous `default` field, which signifies **only a persisted** selection.
 
 Option `--data-dir PATH` resolves a company without registry registration, and is an alternative to `--company`. `FIRMANDER_DATA_DIR` may be used if neither explicit CLI option is provided; it overrides a saved default. It is not used when `--company` is passed. `--version` prints the version.
 
@@ -143,3 +158,25 @@ The number is provisional while in `draft`, final when `issue` succeeds.
 `invoice issue` creates a local record and explicitly DOES NOT create an
 UBL/Peppol document or send anything externally.
 Configure per-year numbering in `company.yaml`; see `DATA_MODEL.md`.
+
+## Interactive invoicing and reusable services (v0.1.0a14)
+
+```bash
+firmander invoice new               # customer checked first; missing ID offers creation
+firmander service add               # interactive service template
+firmander service add --from template.yaml
+firmander service list [--format json]
+firmander service show SERVICE_ID [--format json]
+firmander service edit SERVICE_ID   # uses $EDITOR
+```
+
+Invoice issue date defaults to today. Supply date defaults to the **last day
+of the previous calendar month relative to the chosen issue date**; due date
+defaults to issue date + company `invoicing.due_days`. Dates are editable.
+
+At the line description prompt, `?` shows the company-local service catalog.
+A catalog ID (or list number) selects a description/unit/price/VAT default.
+At the unit prompt, `?` shows typical units; other text is accepted.
+After each item, `[a]` adds, `[e]` edits, `[d]` deletes, `[f]` finishes.
+A review shows each net line amount and invoice totals before draft creation.
+Core checks still apply; this does **not** imply statutory VAT validation.

@@ -268,11 +268,18 @@ def resolve_root(company: str | None, data_dir: Path | None) -> Path:
         root = (data_dir or Path(env_root)).expanduser().resolve()
     else:
         cfg = load_registry()
+        # Explicit --company always wins. A saved default wins over the
+        # one-company convenience fallback. Do not persist an implicit choice:
+        # adding a second company then requires deliberate selection.
         selected = company if company is not None else cfg.get("default_company")
+        if selected is None and len(cfg["companies"]) == 1:
+            selected = next(iter(cfg["companies"]))
         if not selected:
             aliases = ", ".join(sorted(cfg["companies"])) or "(none)"
             raise FirmanderError(
-                "COMPANY_REQUIRED", f"No company selected. Use --company <id>. Available: {aliases}"
+                "COMPANY_REQUIRED",
+                f"No company selected. Use 'firmander company select' or "
+                f"--company <id>. Available: {aliases}",
             )
         item = cfg["companies"].get(selected)
         if item is None or not isinstance(item, dict) or "data_dir" not in item:

@@ -314,3 +314,138 @@ msgstr "Zrušiť koncept"
 msgid "Finalize invoice locally"
 msgstr "Lokálne vystaviť faktúru"
 
+
+msgid "A single registered company is used automatically; choose a default if you add more."
+msgstr "Ak je registrovaná iba jedna firma, použije sa automaticky; pri viacerých vyberte predvolenú."
+
+msgid "Choose a default company (0 to cancel):"
+msgstr "Vyberte predvolenú firmu (0 pre zrušenie):"
+
+msgid "Company number"
+msgstr "Číslo firmy"
+
+msgid "Invalid selection. Enter a number from the list."
+msgstr "Neplatný výber. Zadajte číslo zo zoznamu."
+
+msgid "Choose default company (↑/↓, Enter; Esc to cancel)"
+msgstr "Vyberte predvolenú firmu (↑/↓, Enter; Esc pre zrušenie)"
+
+msgid "* indicates the saved default company"
+msgstr "* označuje uloženú predvolenú firmu"
+
+msgid "Press Enter to select; q to cancel"
+msgstr "Enter pre výber; q pre zrušenie"
+
+msgid "* = saved default or sole available company"
+msgstr "* = predvolená alebo jediná dostupná firma"
+
+msgid "No customers registered yet. You can create one now."
+msgstr "Zatiaľ nemáte žiadneho zákazníka. Môžete ho teraz vytvoriť."
+
+msgid "No customers registered."
+msgstr "Zatiaľ nie sú evidovaní žiadni zákazníci."
+
+msgid "Customer ID (? = list)"
+msgstr "ID zákazníka (? = zoznam)"
+
+msgid "Customer does not exist:"
+msgstr "Zákazník neexistuje:"
+
+msgid "Create this customer now?"
+msgstr "Chcete teraz vytvoriť tohto zákazníka?"
+
+msgid "Choose an existing customer ID or create a new one."
+msgstr "Vyberte existujúce ID zákazníka alebo vytvorte nového."
+
+msgid "Invoice items: enter a description or type '?' to browse predefined services."
+msgstr "Položky faktúry: zadajte popis alebo '?' pre výber preddefinovanej služby."
+
+msgid "Description / service ID (? = list)"
+msgstr "Popis / ID služby (? = zoznam)"
+
+msgid "No predefined services. Use 'firmander service add --from FILE'."
+msgstr "Žiadne preddefinované služby. Použite 'firmander service add --from SUBOR'."
+
+msgid "Predefined services:"
+msgstr "Preddefinované služby:"
+
+msgid "Common units (other units can also be entered):"
+msgstr "Bežné jednotky (môžete zadať aj inú):"
+
+msgid "Unit (? = list)"
+msgstr "Jednotka (? = zoznam)"
+
+msgid "Unit must contain 1–20 characters."
+msgstr "Jednotka musí obsahovať 1 až 20 znakov."
+
+msgid "Description must contain 1–500 characters."
+msgstr "Popis musí obsahovať 1 až 500 znakov."
+
+msgid "hour"
+msgstr "hodina"
+
+msgid "pieces"
+msgstr "kusy"
+
+msgid "day"
+msgstr "deň"
+
+msgid "kilogram"
+msgstr "kilogram"
+
+msgid "metre"
+msgstr "meter"
+
+msgid "square metre"
+msgstr "štvorcový meter"
+
+msgid "kilometre"
+msgstr "kilometer"
+
+msgid "service"
+msgstr "služba"
+
+msgid "Invoice items:"
+msgstr "Položky faktúry:"
+
+msgid "(without VAT)"
+msgstr "(bez DPH)"
+
+msgid "Subtotal without VAT"
+msgstr "Spolu bez DPH"
+
+msgid "VAT total"
+msgstr "DPH spolu"
+
+msgid "Total with VAT"
+msgstr "Spolu s DPH"
+
+msgid "Next: [a]dd item, [e]dit item, [d]elete item, [f]inish"
+msgstr "Ďalej: [a] pridať, [e] upraviť, [d] zmazať, [f] dokončiť"
+
+msgid "Item number"
+msgstr "Číslo položky"
+
+msgid "Choose a, e, d or f."
+msgstr "Zadajte a, e, d alebo f."
+
+msgid "Service added."
+msgstr "Služba bola pridaná."
+
+msgid "Service saved."
+msgstr "Služba bola uložená."
+
+msgid "This company is not a VAT payer; the catalog VAT rate was ignored."
+msgstr "Firma nie je platiteľom DPH; sadzba DPH zo šablóny bola ignorovaná."
+
+msgid "Non-VAT payer cannot invoice VAT"
+msgstr "Neplatiteľ DPH nemôže fakturovať DPH"
+
+msgid "Due date must not precede issue date"
+msgstr "Dátum splatnosti nesmie predchádzať dátumu vystavenia"
+
+msgid "Service ID"
+msgstr "ID služby"
+
+msgid "Service description"
+msgstr "Popis služby"
