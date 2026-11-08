@@ -60,3 +60,14 @@ OpenClaw --> Ingestion CLI only, no permission to issue/send
 ## Security model
 
 Company data is placed under mode-0700 directories, generated YAML files mode 0600. This is best-effort for POSIX systems; root, backups and inherited permissions are separate concerns. A future OpenClaw import module must be confined to ingestion rights and untrusted e-mail attachments. Do not store credentials in version-controlled YAML.
+
+
+## Invoice core (v0.1.0a11)
+
+`core/invoice_models.py` defines strict invoice models and decimal arithmetic;
+`core/numbering.py` maps a year/sequence to a display number and reconciles
+issued records; `core/invoices.py` owns draft/issue lifecycle under the
+per-company filesystem lock. `cli/main.py` is a thin presentation adapter.
+Issued YAML includes source snapshots and a SHA256 sidecar. No separate
+server, database or network request is involved. The alpha invoice path is
+not yet a Peppol/legal export implementation.

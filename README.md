@@ -4,7 +4,78 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a10 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
+> **Status: v0.1.0a11 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
+
+## Invoice core — first implementation (v0.1.0a11)
+
+The first Firmander invoice **can continue numbering from your old system**,
+without importing historical invoices. Open `company.yaml` via:
+
+```bash
+firmander --company moja-sro company edit
+```
+
+Configure `invoicing.numbering` **before creating the first draft**:
+
+```yaml
+invoicing:
+  currency: EUR
+  language: sk
+  due_days: 14
+  numbering:
+    format: "FV-{YYYY}-{NNNN}"
+    reset: yearly
+    years:
+      "2026":
+        format: "2026/{NNNN}"
+        first_number: 43     # The LAST external invoice was 2026/0042
+      "2027":
+        format: "FV-{YYYY}-{NNNN}"
+        first_number: 1
+```
+
+This yields `2026/0043`, then `2026/0044`; in January 2027 the first
+number is `FV-2027-0001`. **The year is taken from `issue_date`, not the
+computer clock.** For one strictly continuous numeric counter across years,
+set `reset: never` instead: e.g. `2026/0043` followed by `FV-2027-0044`.
+The numeric sequence is an integer, **not inferred from filename sorting**.
+Only one active draft is allowed per company. Cancelled drafts release the
+provisional number; finalized records never release it. The format and starting
+number for a year are locked after its first local issue. Existing external
+invoice numbers are NOT discoverable automatically: enter the correct
+`first_number` to avoid duplicates with your old system.
+
+Number tokens: `{N}`, `{NN}`, `{NNN}`, ... `{NNNNNNNNN}` (minimum padded
+width, no truncation). Optional `{YYYY}` and `{YY}` insert the issue year.
+`/` is permitted in the **display number** and mapped to `_` in filenames.
+
+```bash
+firmander --company moja-sro invoice numbering --year 2026
+firmander --company moja-sro invoice new --from examples/invoice.yaml
+firmander --company moja-sro invoice check --format json
+firmander --company moja-sro invoice show
+firmander --company moja-sro invoice edit             # uses $EDITOR
+firmander --company moja-sro invoice edit --from examples/invoice.yaml
+firmander --company moja-sro invoice cancel           # release provisional number
+firmander --company moja-sro invoice issue             # prompts for confirmation
+firmander --company moja-sro invoice list
+```
+
+Without `--from`, `invoice new` prompts for dates, customer ID and line items.
+For `--from`, use YAML, JSON or `--from - --input-format json` for stdin.
+The customer must already exist: `customer add --from customer.yaml`.
+
+Amounts are calculated with `Decimal`, line net values rounded to cents with
+`ROUND_HALF_UP`, and VAT grouped and rounded per supplied VAT rate. **VAT
+rates are supplied by the caller and are not legally verified**, and the
+initial module supports only SK domestic customer/issuer, EUR, simple
+nonnegative items, and no discounts/credit notes or advance payments. For
+VAT payers, fill in an actual validated VAT ID; for non-VAT payers use
+`vat_rate: "0"`. The `issue` command saves only a local immutable-style
+YAML snapshot with `*.sha256` integrity sidecar. **No PDF, UBL, SAPI, Peppol,
+archival compliance or customer delivery is performed.** Treat issued records
+as experimental until statutory checks and compliant export are implemented.
+
 
 ## Installation (Linux)
 

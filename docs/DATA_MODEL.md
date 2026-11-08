@@ -114,11 +114,10 @@ hold names where national rules require them on business correspondence. Older
 files without contact/registration remain valid (schema version stays `1`).
 
 The company-wide `invoicing.display_contact` and
-`invoicing.display_registration` flags default to `true`. They declare the
-intended *future* PDF presentation; the invoice/PDF renderer and immutable
-issued-invoice snapshots are **not implemented yet**. Supplier contact and
-registration details will be frozen into the issued document snapshot when
-that module is built. Customer contacts are not displayed by default.
+`invoicing.display_registration` flags default to `true`. They declare the intended *future* PDF presentation.
+The invoice module now freezes issuer/customer metadata into a YAML issued
+record, but the PDF/UBL renderer is **not yet implemented**. Customer contact
+display in a future PDF is still undecided.
 
 ## Lifecycle — `<root>/lifecycle.yaml`
 
@@ -209,3 +208,75 @@ structural check, not a blanket guarantee that an untrusted file is safe.
 Existing v0.1.0a2 YAML files remain readable; Pydantic validation can expose
 previously tolerated extra/incorrect fields, so adjust such fields manually
 if necessary. No automatic migration is performed.
+
+## Invoice numbering and first migration (v0.1.0a11)
+
+The existing `invoicing.numbering` fields `format` and `reset` remain supported.
+Add optional year overrides:
+
+```yaml
+invoicing:
+  currency: EUR
+  language: sk
+  due_days: 14
+  numbering:
+    format: "FV-{YYYY}-{NNNN}"
+    reset: yearly  # or never (continuous across years)
+    years:
+      "2026":
+        format: "2026/{NNNN}"
+        first_number: 43
+      "2027":
+        format: "FV-{YYYY}-{NNNN}"
+        first_number: 1
+```
+
+`first_number` is the **first number Firmander itself should issue**, not the
+last historical number. Strings `"2026"` etc. must be quoted in YAML. A
+persistent per-company high-water counter is stored in
+`numbering/issued.yaml`. On every allocation Firmander also scans previously
+issued YAML files, allowing recovery if the process stopped before the counter
+update. Editing an issued year's mask, reset policy or starting number is
+blocked. Number collisions with invoices outside Firmander cannot be discovered
+without migration metadata, so the user must configure the correct start.
+
+### Invoice input — `invoice new --from example.yaml`
+
+```yaml
+schema_version: 1
+customer_id: odberatel
+issue_date: '2026-11-08'
+supply_date: '2026-11-08'
+due_date: '2026-11-22'
+currency: EUR
+items:
+  - description: Vývoj firmvéru
+    quantity: '10'
+    unit: h
+    unit_price: '75.00'
+    vat_rate: '23'
+note: 'Ďakujeme.'
+```
+
+Use quoted base-10 money/quantity values, never binary floats. The customer
+must exist as `customers/odberatel.yaml`; issuer and customer must currently be
+in SK. The company must be active, and its `vat_payer` setting must agree
+with the line VAT values. `invoice new` creates a single provisional draft in
+`drafts/<safe-number>.draft.yaml`. `invoice check` validates and calculates its
+totals without issuing a final document. `invoice issue` confirms a locally
+finalized record at:
+
+```
+documents/issued/<safe-number>_<issue-date>/
+    <safe-number>_<issue-date>.yaml
+    <safe-number>_<issue-date>.sha256
+```
+
+The display number (for example `2026/0043`) is preserved inside YAML; the
+filesystem name uses `2026_0043` because `/` cannot occur in a filename.
+The issued YAML includes `issuer_snapshot`, `customer_snapshot`, totals,
+`delivery: not_sent`, and `artifact_status: local_yaml_only`. The SHA256
+checksum detects accidental modification but is not a signature or backup.
+A crash between writing the issued document and removing the draft is handled
+by an idempotent recovery path. This early phase does **not** produce a
+legally compliant electronic invoice, PDF or tax-declaration evidence.

@@ -1,0 +1,11 @@
+# Example excerpt to place under "invoicing:" in company.yaml.
+numbering:
+  format: FV-{YYYY}-{NNNN}
+  reset: yearly
+  years:
+    '2026':
+      format: 2026/{NNNN}
+      first_number: 43
+    '2027':
+      format: FV-{YYYY}-{NNNN}
+      first_number: 1

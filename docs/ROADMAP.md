@@ -30,3 +30,9 @@
 - Broader EU localization and jurisdictional rule modules.
 
 **Development rule:** documentation of a planned feature does not imply regulatory or production readiness.
+
+
+v0.1.0a11: experimental SK/EUR invoice core and configurable inherited/yearly
+number sequences. Still pending: validated tax categories, credit notes,
+UBL/EN16931/Peppol conformance, PDF rendering, accounting export and
+delivery adapter.

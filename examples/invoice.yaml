@@ -1,0 +1,15 @@
+# Requires an existing SK customer with ID 'odberatel'.
+# Illustrative test data: not a legally verified invoice.
+schema_version: 1
+customer_id: odberatel
+issue_date: '2026-11-08'
+supply_date: '2026-11-08'
+due_date: '2026-11-22'
+currency: EUR
+items:
+  - description: Vývoj firmvéru
+    quantity: '10'
+    unit: h
+    unit_price: '75.00'
+    vat_rate: '23'
+note: 'Ďakujeme.'

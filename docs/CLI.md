@@ -124,3 +124,22 @@ produces a clean cancellation; Typer normalizes terminal EOF to the same
 `Abort` exception. A cancellation before confirmation never archives or
 replaces the company data. Existing files are never deleted merely because an
 interactive prompt is interrupted.
+
+
+## Invoice core (v0.1.0a11)
+
+```
+firmander --company sro invoice numbering --year 2026 [--format json]
+firmander --company sro invoice new [--from input.yaml|input.json|-]
+firmander --company sro invoice show [--format json]
+firmander --company sro invoice check [--format json]
+firmander --company sro invoice edit [--from input.yaml|input.json|-]
+firmander --company sro invoice cancel [--yes]
+firmander --company sro invoice issue [--yes] # LOCAL YAML ONLY
+firmander --company sro invoice list [--format json]
+```
+
+The number is provisional while in `draft`, final when `issue` succeeds.
+`invoice issue` creates a local record and explicitly DOES NOT create an
+UBL/Peppol document or send anything externally.
+Configure per-year numbering in `company.yaml`; see `DATA_MODEL.md`.

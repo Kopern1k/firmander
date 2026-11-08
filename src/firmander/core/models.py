@@ -145,9 +145,26 @@ class BankAccount(StrictModel):
         return self
 
 
+class NumberingYear(StrictModel):
+    format: str | None = None
+    first_number: int | None = Field(default=None, ge=1, le=999_999_999)
+
+
 class Numbering(StrictModel):
     format: str = "FV-{YYYY}-{NNNN}"
-    reset: str = "yearly"
+    reset: Literal["yearly", "never"] = "yearly"
+    years: dict[str, NumberingYear] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def valid_series(self) -> "Numbering":
+        from .numbering import validate_number_format
+        validate_number_format(self.format)
+        for year, config in self.years.items():
+            if not re.fullmatch(r"[12][0-9]{3}", year):
+                raise ValueError("NUMBER_YEAR_INVALID: use quoted 4-digit year keys")
+            if config.format is not None:
+                validate_number_format(config.format)
+        return self
 
 
 class InvoicingSettings(StrictModel):

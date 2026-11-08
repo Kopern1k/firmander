@@ -91,3 +91,24 @@ def locked(lock_path: Path) -> Iterator[None]:
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
+
+
+def write_bytes_atomic(path: Path, data: bytes, *, create_only: bool = False) -> None:
+    """Durable binary/text sidecar writes; same lock discipline as write_yaml."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if create_only and path.exists():
+        raise FirmanderError("ALREADY_EXISTS", f"File already exists: {path}", 4)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp = Path(temp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if create_only and path.exists():
+            raise FirmanderError("ALREADY_EXISTS", f"File already exists: {path}", 4)
+        os.replace(tmp, path)
+        sync_directory(path.parent)
+    finally:
+        tmp.unlink(missing_ok=True)

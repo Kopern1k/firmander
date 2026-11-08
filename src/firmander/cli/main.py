@@ -9,6 +9,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import tempfile
+from datetime import date, timedelta
 from typing import Any, Optional
 
 import typer
@@ -25,6 +26,12 @@ except ImportError:  # pragma: no cover - compatibility with older Typer
     from click.exceptions import MissingParameter as TyperMissingParameter
     from click.exceptions import Abort as TyperAbort
 
+from firmander.core.invoices import (
+    new_draft, inspect_draft, current_draft, update_draft, cancel_draft,
+    issue_draft, list_issued,
+)
+from firmander.core.invoice_models import InvoiceInput, decimal_text
+from firmander.core.numbering import next_number
 from firmander.core.company import (
     company_doc, lifecycle_doc, pause_company, resume_company, status_info,
 )
@@ -50,9 +57,11 @@ app = typer.Typer(no_args_is_help=True, help="Firmander: local-first business to
 company_app = typer.Typer(no_args_is_help=True, help="Manage isolated company profiles")
 customer_app = typer.Typer(no_args_is_help=True, help="Manage customers")
 config_app = typer.Typer(no_args_is_help=True, help="Show global configuration")
+invoice_app = typer.Typer(no_args_is_help=True, help="Invoice drafts and local records")
 app.add_typer(company_app, name="company")
 app.add_typer(customer_app, name="customer")
 app.add_typer(config_app, name="config")
+app.add_typer(invoice_app, name="invoice")
 
 
 @app.callback(invoke_without_command=True)
@@ -64,7 +73,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a10")
+        typer.echo("Firmander 0.1.0a11")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -697,6 +706,151 @@ def customer_edit(ctx: typer.Context, customer_id: str) -> None:
     edit_yaml(root / "customers" / f"{customer_id}.yaml", check_customer)
     typer.echo(tr("Customer saved."))
 
+
+
+
+def _validate_vat_prompt(value: str) -> str:
+    from decimal import Decimal
+    amount = decimal_text(value, "vat_rate", max_scale=2)
+    if Decimal(amount) > 100:
+        raise ValueError("VAT rate must be between 0 and 100")
+    return amount
+
+
+def invoice_prompt(label: str, default: str | None, validator) -> str:
+    """Validate an invoice answer immediately, without aborting the whole wizard."""
+    while True:
+        proposed = typer.prompt(tr(label), default=default) if default is not None else typer.prompt(tr(label))
+        try:
+            return validator(proposed)
+        except (FirmanderError, ValueError) as exc:
+            typer.echo(f"ERROR [INVOICE_INVALID]: {tr(str(exc))}", err=True)
+            typer.echo(tr("Please try again."), err=True)
+
+
+@invoice_app.command("numbering")
+def invoice_numbering(
+    ctx: typer.Context,
+    year: int = typer.Option(..., "--year", min=2000, max=2999),
+    fmt: str = typer.Option("table", "--format", help="table|json"),
+) -> None:
+    """Preview next free number. Does not reserve it."""
+    root = root_from(ctx)
+    from firmander.core.company import company_doc
+    number, sequence, mask = next_number(root, company_doc(root), year)
+    output({"year": year, "next_invoice_number": number,
+            "next_sequence": sequence, "format": mask}, fmt)
+
+
+@invoice_app.command("new")
+def invoice_new(
+    ctx: typer.Context,
+    from_file: Optional[str] = typer.Option(None, "--from", help="Invoice YAML/JSON (or - for stdin)"),
+    input_format: str = typer.Option("auto", "--input-format", help="auto|yaml|json"),
+) -> None:
+    root = root_from(ctx)
+    if from_file:
+        source = load_document(from_file, fmt=input_format)
+    else:
+        if input_format != "auto":
+            raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
+        today = date.today()
+        from firmander.core.company import company_doc
+        due_days = company_doc(root)["invoicing"]["due_days"]
+        customer_id = typer.prompt(tr("Customer ID"))
+        from firmander.core.validation import date_iso
+        issued_on = invoice_prompt("Issue date (YYYY-MM-DD)", today.isoformat(),
+                                   lambda raw: date_iso(raw, "issue_date"))
+        supplied_on = invoice_prompt("Supply date (YYYY-MM-DD)", issued_on,
+                                     lambda raw: date_iso(raw, "supply_date"))
+        due_on = invoice_prompt("Due date (YYYY-MM-DD)",
+                                (date.fromisoformat(issued_on) + timedelta(days=due_days)).isoformat(),
+                                lambda raw: date_iso(raw, "due_date"))
+        lines = []
+        while True:
+            item = {
+                "description": typer.prompt(tr("Description")),
+                "quantity": invoice_prompt("Quantity", "1",
+                                           lambda v: decimal_text(v, "quantity", allow_zero=False)),
+                "unit": typer.prompt(tr("Unit"), default="pcs"),
+                "unit_price": invoice_prompt("Unit price without VAT (EUR)", None,
+                                             lambda v: decimal_text(v, "unit_price")),
+                "vat_rate": invoice_prompt("VAT rate (%)", "0", _validate_vat_prompt),
+            }
+            lines.append(item)
+            if not typer.confirm(tr("Add another item?"), default=False):
+                break
+        source = {"schema_version": 1, "customer_id": customer_id,
+                  "issue_date": issued_on, "supply_date": supplied_on,
+                  "due_date": due_on, "currency": "EUR", "items": lines}
+    draft = new_draft(root, source)
+    output({"status": "draft", "invoice_number": draft["invoice_number"],
+            "notice": "Provisional number; final only on issue."})
+
+
+@invoice_app.command("show")
+def invoice_show(ctx: typer.Context, fmt: str = typer.Option("table", "--format")) -> None:
+    output(current_draft(root_from(ctx)), fmt)
+
+
+@invoice_app.command("check")
+def invoice_check(ctx: typer.Context, fmt: str = typer.Option("table", "--format")) -> None:
+    output(inspect_draft(root_from(ctx)), fmt)
+
+
+@invoice_app.command("edit")
+def invoice_edit(
+    ctx: typer.Context,
+    from_file: Optional[str] = typer.Option(None, "--from", help="Replace draft fields from YAML/JSON"),
+    input_format: str = typer.Option("auto", "--input-format"),
+) -> None:
+    root = root_from(ctx)
+    if from_file:
+        doc = update_draft(root, load_document(from_file, fmt=input_format))
+        output({"status": "draft", "invoice_number": doc["invoice_number"]})
+        return
+    if input_format != "auto":
+        raise FirmanderError("INPUT_FORMAT_INVALID", "--input-format requires --from", 3)
+    old = current_draft(root)
+    from firmander.core.invoices import _draft_path, _validate_business, _parse
+    from firmander.core.invoice_models import InvoiceDraft
+    path = _draft_path(root)
+    assert path is not None
+    def validate_after_edit(doc):
+        parsed = _parse(InvoiceDraft, doc)
+        for key in ("invoice_number", "sequence", "year", "number_format", "status", "document_type"):
+            if getattr(parsed, key) != old[key]:
+                raise FirmanderError("INVOICE_FIELD_LOCKED", f"Cannot modify {key}", 3)
+        if int(parsed.issue_date[:4]) != old["year"]:
+            raise FirmanderError("INVOICE_YEAR_LOCKED", "Cancel and recreate to change year", 3)
+        _validate_business(root, parsed)
+    edit_yaml(path, validate_after_edit)
+    typer.echo(tr("Draft saved."))
+
+
+@invoice_app.command("cancel")
+def invoice_cancel(ctx: typer.Context, yes: bool = typer.Option(False, "--yes")) -> None:
+    root = root_from(ctx)
+    doc = current_draft(root)
+    if yes or typer.confirm(f"{tr('Cancel draft')} {doc['invoice_number']}?", default=False):
+        output({"cancelled_draft": cancel_draft(root), "notice": "Provisional number released."})
+
+
+@invoice_app.command("issue")
+def invoice_issue(ctx: typer.Context, yes: bool = typer.Option(False, "--yes")) -> None:
+    root = root_from(ctx)
+    doc = current_draft(root)
+    if not yes and not typer.confirm(
+        f"{tr('Finalize invoice locally')} {doc['invoice_number']}? "
+        "(YAML only: no PDF, XML or Peppol)", default=False
+    ):
+        return
+    output(issue_draft(root))
+
+
+@invoice_app.command("list")
+def invoice_list(ctx: typer.Context, fmt: str = typer.Option("table", "--format")) -> None:
+    output(list_issued(root_from(ctx)), fmt)
 
 @config_app.command("show")
 def config_show(fmt: str = typer.Option("table", "--format")) -> None:
