@@ -1,4 +1,4 @@
-# Firmander architecture — v0.1.0a8 alpha
+# Firmander architecture — v0.1.0a9 alpha
 
 ## Invariants
 
@@ -52,6 +52,7 @@ OpenClaw --> Ingestion CLI only, no permission to issue/send
 - One active process can edit under a company lock; concurrent mutating operations serialize on the same local filesystem.
 - YAML files are first written to a temporary file in the same directory, `fsync`ed and atomically renamed; their containing directory is also `fsync`ed.
 - YAML parsing uses `SafeLoader` with duplicate-key detection and no arbitrary Python objects.
+- `company remove` renames the company root to sibling `<root>.del` and records its archived path in the global registry. Restore reverses the rename. Existing `.del` archives are never replaced without separate confirmation; replacement is intentionally destructive. Directory renames are followed by parent-directory `fsync` on POSIX filesystems.
 - No claim of ACID transactions across several files yet. `init` can leave an unregistered directory if the process crashes after writing the company but before updating the global registry. Recovery tooling must address this before invoice issue is implemented.
 - Network filesystems may not offer local-disk-equivalent durability/locking. No multi-host support is claimed.
 - Checksum files and backups are planned before issuing immutable documents; neither SHA-256 nor Git replaces independent off-site backups.

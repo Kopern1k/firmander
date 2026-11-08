@@ -27,7 +27,7 @@ from firmander.core.company import (
 )
 from firmander.core.config import (
     attach_company, config_path, default_data_dir, find_duplicate_company, load_registry, register_company,
-    resolve_root, set_default, unregister_company,
+    resolve_root, set_default, archive_company, restore_archived_company, deleted_data_dir,
 )
 from firmander.core.customers import get_customer, list_customers, slugify
 from firmander.core.errors import FirmanderError
@@ -61,7 +61,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a4")
+        typer.echo("Firmander 0.1.0a9")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -241,11 +241,18 @@ def init(
     non_interactive: bool = typer.Option(False, "--non-interactive"),
     from_file: Optional[str] = typer.Option(None, "--from", help="Load company YAML/JSON (or - for stdin)"),
     input_format: str = typer.Option("auto", "--input-format", help="auto|yaml|json"),
+    new: bool = typer.Option(False, "--new", help="Create a new company instead of restoring its .del archive"),
 ) -> None:
     validate_id(company)
     # Resolve obvious conflicts before asking for a second set of company details.
-    intended_root = (data_dir if data_dir is not None else default_data_dir(company)).expanduser().resolve()
     reg = load_registry()
+    archived_at = reg["archived_companies"].get(company) if data_dir is None else None
+    # Remember non-default company roots after removal so init can find the archive.
+    if archived_at and Path(archived_at).name.endswith(".del"):
+        remembered_root = Path(archived_at).with_name(Path(archived_at).name[:-4])
+    else:
+        remembered_root = default_data_dir(company)
+    intended_root = (data_dir if data_dir is not None else remembered_root).expanduser().resolve()
     existing_alias = next((alias for alias, entry in reg["companies"].items()
                            if alias == company or Path(entry["data_dir"]).expanduser().resolve() == intended_root), None)
     if existing_alias is not None:
@@ -254,6 +261,10 @@ def init(
     if (intended_root / "company.yaml").exists():
         _handle_unregistered_company(company, intended_root, non_interactive)
         return
+    archive = deleted_data_dir(intended_root)
+    if (archive.exists() or archive.is_symlink()) and not new:
+        if not _handle_archived_company(company, intended_root, non_interactive):
+            return
     if from_file is not None:
         # Do not silently merge CLI flags and the external document: one source of truth.
         if any(v is not None for v in (name, ico, dic, vat_id, vat_payer, street,
@@ -346,6 +357,32 @@ def init(
     typer.echo(tr("No default company selected automatically."))
 
 
+def _handle_archived_company(company_id: str, root: Path, non_interactive: bool) -> bool:
+    """Return True to continue init with a new company; False to stop."""
+    archive = deleted_data_dir(root)
+    if not (archive / "company.yaml").is_file():
+        raise FirmanderError("ARCHIVE_INVALID", f"Archive exists but has no company.yaml: {archive}", 4)
+    from firmander.core.company import company_doc
+    stored_id = company_doc(archive)["company"]["id"]
+    if stored_id != company_id:
+        raise FirmanderError("COMPANY_ID_MISMATCH", f"Archive {archive} belongs to '{stored_id}', not '{company_id}'", 4)
+    if non_interactive:
+        raise FirmanderError("COMPANY_ARCHIVED", f"Archived company at {archive}. Use 'firmander company restore --company {company_id} --data-dir {root}' or 'firmander init --company {company_id} --new ...'", 4)
+    typer.echo(f"{tr('Archived company found at')} {archive}")
+    answer = typer.prompt(
+        tr("Choose: [a]ttach archived, [n]ew company, [c]ancel"), default="c"
+    ).strip().lower()
+    if answer in ("a", "attach"):
+        restored = restore_archived_company(company_id, root)
+        typer.echo(f"{tr('Archived company restored.')} {company_id} → {restored}")
+        return False
+    if answer in ("n", "new"):
+        return True
+    if answer in ("c", "cancel"):
+        return False
+    raise FirmanderError("INVALID_CHOICE", "No changes made; invalid choice", 2)
+
+
 def _handle_unregistered_company(company_id: str, root: Path, non_interactive: bool) -> None:
     from firmander.core.company import company_doc
 
@@ -384,17 +421,14 @@ def _handle_existing_company(alias: str, reason: str, non_interactive: bool) -> 
         )
     typer.echo(message)
     selection = typer.prompt(
-        tr("Choose: [e]dit existing, [r]emove profile (keep files), [c]ancel"),
+        tr("Choose: [e]dit existing, [r]emove to .del, [c]ancel"),
         default="c", show_default=True
     ).strip().lower()
     if selection in ("e", "edit"):
         entry = load_registry()["companies"][alias]
         _edit_company_file(Path(entry["data_dir"]))
     elif selection in ("r", "remove"):
-        typer.echo(tr("Documents will NOT be deleted."))
-        if typer.confirm(f"{tr('Unregister company')} '{alias}'?", default=False):
-            path = unregister_company(alias)
-            typer.echo(f"{tr('Company profile removed; documents preserved at')} {path}")
+        _remove_company_interactive(alias)
     elif selection not in ("c", "cancel"):
         raise FirmanderError("INVALID_CHOICE", "No changes made; invalid choice", 2)
 
@@ -432,18 +466,54 @@ def company_attach(
     typer.echo(f"{tr('Existing company attached.')} {company} → {data_dir.expanduser().resolve()}")
 
 
+def _remove_company_interactive(company_id: str, *, yes: bool = False, replace_archive: bool = False) -> None:
+    cfg = load_registry()
+    entry = cfg["companies"].get(company_id)
+    if entry is None:
+        raise FirmanderError("UNKNOWN_COMPANY", f"Unknown company: {company_id}", 2)
+    root = Path(entry["data_dir"]).expanduser().resolve()
+    archive = deleted_data_dir(root)
+    typer.echo(f"{tr('Company data will be moved to')} {archive}")
+    if not yes and not typer.confirm(f"{tr('Archive company')} '{company_id}'?", default=False):
+        return
+    if archive.exists() or archive.is_symlink():
+        if not replace_archive:
+            if yes:
+                raise FirmanderError("ARCHIVE_EXISTS", f"Archive {archive} already exists. To permanently replace it, use --replace-archive --yes", 4)
+            typer.echo(tr("WARNING: The previous .del archive will be PERMANENTLY DELETED."))
+            if not typer.confirm(tr("Replace previous archive?"), default=False):
+                return
+            replace_archive = True
+    path = archive_company(company_id, replace_archive=replace_archive)
+    typer.echo(f"{tr('Company archived at')} {path}")
+
+
 @company_app.command("remove")
 def company_remove(
     company_id: str,
-    yes: bool = typer.Option(False, "--yes", help="Confirm unregistering the profile; files are retained"),
+    yes: bool = typer.Option(False, "--yes", help="Confirm archiving the company"),
+    replace_archive: bool = typer.Option(False, "--replace-archive", help="Replace existing .del; permanently deletes the previous archive"),
 ) -> None:
-    reg = load_registry()
-    if company_id not in reg["companies"]:
-        raise FirmanderError("UNKNOWN_COMPANY", f"Unknown company: {company_id}", 2)
-    typer.echo(f"{tr('Documents will NOT be deleted.')} {reg['companies'][company_id]['data_dir']}")
-    if yes or typer.confirm(f"{tr('Unregister company')} '{company_id}'?", default=False):
-        root = unregister_company(company_id)
-        typer.echo(f"{tr('Company profile removed; documents preserved at')} {root}")
+    if replace_archive and not yes:
+        raise FirmanderError("CONFIRMATION_REQUIRED", "--replace-archive requires --yes", 2)
+    _remove_company_interactive(company_id, yes=yes, replace_archive=replace_archive)
+
+
+@company_app.command("restore")
+def company_restore(
+    company: str = typer.Option(..., "--company", help="Company alias to restore"),
+    data_dir: Optional[Path] = typer.Option(None, "--data-dir", help="Original active company root"),
+) -> None:
+    archive_entry = load_registry()["archived_companies"].get(company)
+    if data_dir is not None:
+        root = data_dir
+    elif archive_entry and Path(archive_entry).name.endswith(".del"):
+        name = Path(archive_entry).name
+        root = Path(archive_entry).with_name(name[:-4])
+    else:
+        root = default_data_dir(company)
+    restored = restore_archived_company(company, root)
+    typer.echo(f"{tr('Archived company restored.')} {company} → {restored}")
 
 
 @company_app.command("list")

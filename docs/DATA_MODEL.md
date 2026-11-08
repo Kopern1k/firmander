@@ -168,15 +168,20 @@ A BIC (ISO 9362) must contain 8 or 11 uppercase alphanumeric characters with six
 leading letters. The program checks format only, not whether the BIC is assigned
 or matches the bank account. BIC is optional, and is recorded under the bank account.
 
-Reinitialization detects collisions by profile ID, data directory, and matching
-company identity (same-country IČO, DIČ or VAT ID; matching name when an IČO is
-missing). Interactive `init` offers to edit the *existing* company or remove its
-registration. The remove action **never deletes the company data directory**.
-Noninteractive `init` fails with `COMPANY_EXISTS` (exit code 4) instead of prompting.
-If data is intentionally retained after unregistering, it can be accessed via
-`--data-dir` and must be moved aside before reuse of that directory.
+Reinitialization detects collisions by alias, directory and same-country legal
+identity. `company remove ID` archives the **entire** data root as `<root>.del`
+and removes the active registry alias; it does not delete documents. The global
+registry contains an optional `archived_companies` alias → absolute `.del` path
+mapping. This allows restoration by alias even when the original root was
+customized. Older registries without `archived_companies` are still readable.
 
-Unregistered existing data roots may be attached via `firmander company attach`; `init` detects them and offers safe reattachment rather than overwriting documents.
+When `init` sees a matching archived root, it offers to restore the exact old
+contents (attach), create a new company, or cancel. Creating new leaves `.del`
+untouched. Removing the new company again replaces `.del` **only with separate
+confirmation** (or `company remove ID --yes --replace-archive`), permanently
+deleting the previous archive. Neither a mismatching company ID nor a live
+existing target path may be silently overwritten. `company attach` works for
+unregistered live roots; archived `.del` roots use `company restore`.
 
 ## External input formats (v0.1.0a3)
 

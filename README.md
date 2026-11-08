@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a8 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
+> **Status: v0.1.0a9 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
 
 ## Installation (Linux)
 
@@ -127,14 +127,35 @@ firmander --company moja-sro customer edit yttro
 
 Editing uses a temporary copy and validates before replacing the original.
 
-If you try to initialize an existing company (same profile ID, storage path or matching
-legal identity such as IČO), interactive mode offers **edit**, **unregister** or **cancel**.
-`unregister` removes only the alias from the global registry; **it never deletes invoices,
-configuration or other company files**. You can explicitly run
-`firmander company remove moja-sro` to do the same. You can re-register
-an existing directory without modifying it using
-`firmander company attach --company moja-sro --data-dir /data/business/sro`. In non-interactive mode, a duplicate
-returns `COMPANY_EXISTS` and exit code 4 with no changes. In v0.1, identification numbers and IBAN are **not yet legally/algorithmically validated**. BIC gets basic ISO 9362 format validation, not bank verification. If VAT payer is enabled but IČ DPH is missing, validation warns about it. Structural validation and empty-field warnings only.
+If `init` detects an existing active company (same alias, path, or identity),
+interactive mode offers **edit**, **archive/remove**, or **cancel**. The remove
+operation renames the entire company data directory to its sibling `<name>.del`
+and removes the company from the active registry. For example,
+`/data/business/sro` becomes `/data/business/sro.del` (documents are preserved).
+The application remembers custom roots in `archived_companies` so that reusing
+the same alias prompts for **restore (attach)**, **new**, or **cancel**:
+
+```bash
+firmander company remove moja-sro                # confirm; sro -> sro.del
+firmander init --company moja-sro                 # asks: attach archived / new / cancel
+firmander company restore --company moja-sro      # noninteractive explicit restore
+firmander init --company moja-sro --new --name 'New Company' --non-interactive
+```
+
+Creating a new profile **keeps** the existing `.del` directory. If that new
+profile is later removed, overwriting the previous archive requires an additional
+explicit confirmation. For scripts, the destructive opt-in is:
+
+```bash
+firmander company remove moja-sro --yes --replace-archive
+```
+
+**WARNING:** Replacing an old `.del` deletes its contents, including historical
+invoices. Back them up independently; `.del` is only a local archive, not a backup.
+Without `--replace-archive`, even `--yes` refuses to overwrite the old archive.
+Non-interactive `init` on an archived alias returns `COMPANY_ARCHIVED` unless
+`--new` is specified. `company attach --company ... --data-dir ...` remains
+available for an existing *unregistered live* directory, not a `.del` archive.
 
 ### Paused business / živnosť
 

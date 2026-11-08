@@ -9,11 +9,12 @@ firmander [--company ID | --data-dir PATH] [--lang auto|en|sk] COMMAND
 No implicit selection if default_company is `null`.
 
 ```text
-firmander init --company ID [--data-dir PATH] [--name NAME] [--vat-payer|--no-vat-payer] [--iban IBAN --bic BIC] [--non-interactive]
+firmander init --company ID [--data-dir PATH] [--name NAME] [--vat-payer|--no-vat-payer] [--iban IBAN --bic BIC] [--new] [--non-interactive]
 firmander company add --company ID [--data-dir PATH] [--name NAME] [--non-interactive]
 firmander company list [--format json]
 firmander company attach --company ID --data-dir PATH
-firmander company remove ID [--yes]  # unregister only, preserve files
+firmander company remove ID [--yes] [--replace-archive]  # move data root to <root>.del
+firmander company restore --company ID [--data-dir PATH]  # restore <root>.del
 firmander company use ID
 firmander company clear-default
 firmander --company ID company show [--format json]
@@ -37,7 +38,7 @@ Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, 
 
 **Not available:** `invoice new`, `invoice issue`, `invoice preview`, `peppol sync`, `accounting export`, `stats vat`. See roadmap in README.
 
-If init identifies an existing company, interactive mode asks: edit, unregister (data kept), or cancel. `--non-interactive` rejects duplicates.
+If init identifies an active company, interactive mode asks: edit, archive/remove (renames the whole directory to `.del`), or cancel. If init finds a `.del` archive for that alias/path, it asks: attach/restore, create new, or cancel. `--non-interactive` rejects the ambiguity with `COMPANY_ARCHIVED`; use `--new` to create a fresh company while retaining the old `.del`, or `company restore` to recover it. When a previous `.del` exists, removing the fresh company cannot overwrite it without a separate explicit confirmation; scripted replacement requires BOTH `--yes --replace-archive`. This permanently deletes the old `.del` archive. `archived_companies` in global config retains original custom paths; the active `companies` list excludes archived entities. This is not an independent backup.
 
 ## Company onboarding and field validation
 

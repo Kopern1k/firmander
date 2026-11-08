@@ -144,8 +144,10 @@ def test_duplicate_interactive_remove_keeps_files(runner, sandbox):
     result = runner.invoke(app, ["init", "--company", "sro"], input="r\ny\n")
     assert result.exit_code == 0, result.output
     assert load_registry()["companies"] == {}
-    assert proof.read_text() == "retained"
-    assert (root / "company.yaml").is_file()
+    archive = root.with_name("sro.del")
+    assert not root.exists()
+    assert (archive / "documents" / "issued" / "FV-0001.xml").read_text() == "retained"
+    assert (archive / "company.yaml").is_file()
 
 
 def test_remove_command_requires_confirmation(runner, sandbox):
@@ -156,7 +158,8 @@ def test_remove_command_requires_confirmation(runner, sandbox):
     result = runner.invoke(app, ["company", "remove", "sro", "--yes"])
     assert result.exit_code == 0
     assert load_registry()["companies"] == {}
-    assert (root / "company.yaml").is_file()
+    assert not root.exists()
+    assert (root.with_name("sro.del") / "company.yaml").is_file()
 
 
 def test_edit_via_duplicate_prompt(runner, sandbox, monkeypatch):
@@ -229,7 +232,7 @@ def test_unregistered_data_can_be_reattached(runner, sandbox):
 def test_attach_rejects_wrong_alias(runner, sandbox):
     root = make_company(runner, sandbox)
     assert runner.invoke(app, ["company", "remove", "sro", "--yes"]).exit_code == 0
-    bad = runner.invoke(app, ["company", "attach", "--company", "another",
+    bad = runner.invoke(app, ["company", "restore", "--company", "another",
                               "--data-dir", str(root)])
     assert getattr(bad.exception, "code", None) == "COMPANY_ID_MISMATCH"
     assert not load_registry()["companies"]

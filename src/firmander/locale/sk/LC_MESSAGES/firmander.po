@@ -234,3 +234,30 @@ msgstr "Medzinárodné telefónne číslo musí obsahovať 7 až 15 číslic"
 
 msgid "Invalid contact email address"
 msgstr "Neplatný kontaktný e-mail"
+
+msgid "Choose: [e]dit existing, [r]emove to .del, [c]ancel"
+msgstr "Vyberte: [e] upraviť, [r] presunúť do .del, [c] zrušiť"
+
+msgid "Archived company found at"
+msgstr "Archivovaná firma sa nachádza v"
+
+msgid "Choose: [a]ttach archived, [n]ew company, [c]ancel"
+msgstr "Vyberte: [a] obnoviť archív, [n] nová firma, [c] zrušiť"
+
+msgid "Archived company restored."
+msgstr "Archivovaná firma bola obnovená."
+
+msgid "Company data will be moved to"
+msgstr "Údaje firmy sa presunú do"
+
+msgid "Archive company"
+msgstr "Archivovať firmu"
+
+msgid "Company archived at"
+msgstr "Firma bola archivovaná v"
+
+msgid "Replace previous archive?"
+msgstr "Nahradiť predchádzajúci archív?"
+
+msgid "WARNING: The previous .del archive will be PERMANENTLY DELETED."
+msgstr "POZOR: Predchádzajúci archív .del bude NENÁVRATNE VYMAZANÝ."
