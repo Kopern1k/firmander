@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a9 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
+> **Status: v0.1.0a10 alpha.** This release implements company profiles, settings, customer records and basic lifecycle dates. It **does not yet issue legally valid invoices**, generate UBL/PDF, calculate VAT, send Peppol messages or import expense documents.
 
 ## Installation (Linux)
 
@@ -242,3 +242,11 @@ not online verification of a legal entity or telephone number.
 `invoicing.display_contact` and `invoicing.display_registration` default to
 `true` and are reserved for the future PDF renderer; no PDF invoices are
 produced by this version.
+
+### Cancelling interactive prompts
+
+Press `Ctrl+C` while answering a question to cancel without a Python traceback
+(`Operation cancelled.`, exit status `130`). `Ctrl+D` at a prompt is handled
+as cancellation as well. When `init` reports an existing but unregistered
+`company.yaml`, choose **attach**, **edit**, or **cancel**; cancelling leaves
+all company data untouched.

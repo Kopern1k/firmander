@@ -12,15 +12,18 @@ import tempfile
 from typing import Any, Optional
 
 import typer
+from click.exceptions import Abort as ClickAbort
 
 # Typer 0.26+ uses its own Click compatibility layer. Earlier releases use
 # Click's exceptions directly. Handle both without enabling Rich tracebacks.
 try:
     from typer._click.exceptions import ClickException as TyperClickException
     from typer._click.exceptions import MissingParameter as TyperMissingParameter
+    from typer._click.exceptions import Abort as TyperAbort
 except ImportError:  # pragma: no cover - compatibility with older Typer
     from click.exceptions import ClickException as TyperClickException
     from click.exceptions import MissingParameter as TyperMissingParameter
+    from click.exceptions import Abort as TyperAbort
 
 from firmander.core.company import (
     company_doc, lifecycle_doc, pause_company, resume_company, status_info,
@@ -61,7 +64,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a9")
+        typer.echo("Firmander 0.1.0a10")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -722,6 +725,16 @@ def main() -> None:
         if command_path:
             typer.echo(f"Try '{command_path} --help' for usage.", err=True)
         raise SystemExit(exc.exit_code) from None
+    except (TyperAbort, ClickAbort, KeyboardInterrupt):
+        # typer.prompt/typer.confirm convert Ctrl+C and EOF into Abort.
+        # Abort does not derive from ClickException and standalone_mode=False
+        # leaves it uncaught unless we handle it explicitly here.
+        typer.echo("\n" + tr("Operation cancelled."), err=True)
+        raise SystemExit(130) from None
+    except EOFError:
+        # Also handle direct reads from stdin outside Typer's prompt helpers.
+        typer.echo("\n" + tr("Operation cancelled."), err=True)
+        raise SystemExit(1) from None
     except typer.Exit as exc:
         raise SystemExit(exc.exit_code) from None
 

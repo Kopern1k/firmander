@@ -261,3 +261,6 @@ msgstr "Nahradiť predchádzajúci archív?"
 
 msgid "WARNING: The previous .del archive will be PERMANENTLY DELETED."
 msgstr "POZOR: Predchádzajúci archív .del bude NENÁVRATNE VYMAZANÝ."
+
+msgid "Operation cancelled."
+msgstr "Operácia bola zrušená."

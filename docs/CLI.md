@@ -32,7 +32,7 @@ firmander config show [--format json]
 
 Option `--data-dir PATH` resolves a company without registry registration, and is an alternative to `--company`. `FIRMANDER_DATA_DIR` may be used if neither explicit CLI option is provided; it overrides a saved default. It is not used when `--company` is passed. `--version` prints the version.
 
-Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, `5` filesystem/YAML read error. Missing required CLI options and malformed CLI arguments produce a concise error (no Python traceback) and exit status `2`. For example, `firmander init` requires `--company ID`; use `firmander init --help` to see its options.
+Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, `5` filesystem/YAML read error, `130` user interruption of an interactive prompt. Missing required CLI options and malformed CLI arguments produce a concise error (no Python traceback) and exit status `2`. For example, `firmander init` requires `--company ID`; use `firmander init --help` to see its options.
 
 `--format json` produces a stable schema of ASCII-English field names and values. Machine consumers should not parse localized human-readable output.
 
@@ -114,3 +114,13 @@ For scripted workflows, set `company.contact`, `company.registration` or
 flags are not expanded for every additional data-model property. Imported
 contacts receive the same validation and normalized storage as typed contacts.
 All existing documents without these optional fields remain valid.
+
+## Interrupting an interactive command
+
+Press **Ctrl+C** at an interactive question to cancel the command. The CLI
+prints `Operation cancelled.` (Slovak: `Operácia bola zrušená.`) instead of a
+Python/Rich traceback and exits with status `130`. **Ctrl+D** on a prompt also
+produces a clean cancellation; Typer normalizes terminal EOF to the same
+`Abort` exception. A cancellation before confirmation never archives or
+replaces the company data. Existing files are never deleted merely because an
+interactive prompt is interrupted.
