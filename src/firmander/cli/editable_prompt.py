@@ -20,23 +20,27 @@ def editable_prompt(label: str, default: str | None = None) -> str:
     not single-character menu selections.  Terminal interruptions propagate
     to the CLI's central Ctrl+C/Ctrl+D handler.
     """
-    if default is None:
-        return typer.prompt(label)
-    default = str(default)
+    # Typer/Click's prompt reads terminal input itself. On some supported
+    # backends that means the escape sequence for Left (ESC [ D) is echoed
+    # literally instead of moving the cursor. Use the terminal's normal
+    # readline-backed input() *even when no default is provided*.
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return typer.prompt(label, default=default)
+        return typer.prompt(label, default=default) if default is not None else typer.prompt(label)
+    if default is not None:
+        default = str(default)
     try:
         import readline
     except ImportError:  # pragma: no cover - platforms without readline
-        return typer.prompt(label, default=default)
+        return typer.prompt(label, default=default) if default is not None else typer.prompt(label)
 
     def insert_default() -> None:
-        readline.insert_text(default)
-        readline.redisplay()
+        if default is not None:
+            # Readline redraws the prompt and prefilled buffer automatically.
+            # Calling redisplay() here prints the label a second time.
+            readline.insert_text(default)
 
-    # Do not leave readline hooks active for subsequent prompts. In particular
-    # menu choices must never inherit the previous editable input value.
-    readline.set_startup_hook(insert_default)
+    # Never leak a startup hook into another question (especially menu items).
+    readline.set_startup_hook(insert_default if default is not None else None)
     try:
         return input(f"{label}: ")
     finally:

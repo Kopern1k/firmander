@@ -228,10 +228,15 @@ class Company(StrictModel):
         return self
 
 
+class ServiceCatalogSettings(StrictModel):
+    sort: Literal["created", "name"] = "created"
+
+
 class CompanyDocument(StrictModel):
     schema_version: Literal[1]
     company: Company
     invoicing: InvoicingSettings = Field(default_factory=InvoicingSettings)
+    services: ServiceCatalogSettings = Field(default_factory=ServiceCatalogSettings)
 
 
 class CustomerDefaults(StrictModel):

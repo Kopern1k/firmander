@@ -41,6 +41,75 @@ def ensure_checksum(path: Path) -> None:
         write_bytes_atomic(checksum, expected, create_only=True)
 
 
+
+def invoice_input_from_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Canonical *user-editable* input, independent of issue metadata.
+
+    It is taken from the last saved draft, not from templates or the current
+    customer/company profile.  The result can be passed to `invoice new --from`.
+    """
+    fields = set(InvoiceInput.model_fields)
+    parsed = _parse(InvoiceInput, {key: value for key, value in record.items() if key in fields})
+    return parsed.model_dump(mode="json", exclude_none=True)
+
+
+def _issued_input_path(final_path: Path) -> Path:
+    return final_path.with_suffix(".input.yaml")
+
+
+def _archive_invoice_input(final_path: Path, draft: dict[str, Any]) -> Path:
+    """Persist original editable fields; crash-safe and idempotent under lock.
+
+    If the process stopped after writing the issued YAML, the remaining draft
+    lets a subsequent `invoice issue` complete the archive without rewriting
+    the issued invoice. Never overwrite an archived source.
+    """
+    path = _issued_input_path(final_path)
+    source = invoice_input_from_record(draft)
+    if path.exists():
+        ensure_checksum(path)
+        if read_yaml(path) != source:
+            raise FirmanderError(
+                "INVOICE_INPUT_MISMATCH", f"Archived input differs from original draft: {path}", 4
+            )
+    else:
+        write_yaml(path, source, create_only=True)
+        ensure_checksum(path)
+    return path
+
+
+def issued_invoice_input(root: Path, invoice_number: str) -> tuple[dict[str, Any], bool]:
+    """Return editable input for an issued invoice, without changing its archive.
+
+    Older issued invoices (pre-input-archive) can be reconstructed from the
+    immutable final record. The boolean indicates whether a source sidecar
+    actually existed; reconstruction must not be presented as an original.
+    """
+    matches = [doc for doc in read_issued(root) if doc["invoice_number"] == invoice_number]
+    if not matches:
+        raise FirmanderError("INVOICE_NOT_FOUND", f"No issued invoice: {invoice_number}", 4)
+    if len(matches) != 1:
+        raise FirmanderError("NUMBER_COLLISION", f"Duplicate issued invoice number: {invoice_number}", 4)
+    record = matches[0]
+    source = invoice_input_from_record(record)
+    basename = f"{safe_number(invoice_number)}_{record['issue_date']}"
+    path = root / "documents" / "issued" / basename / f"{basename}.yaml"
+    if not path.is_file():
+        raise FirmanderError("ISSUED_DOCUMENT_INVALID", f"Issued invoice path not found: {path}", 4)
+    source_path = _issued_input_path(path)
+    if not source_path.is_file():
+        return source, False
+    checksum = source_path.with_suffix(".sha256")
+    if not checksum.is_file():
+        raise FirmanderError("DOCUMENT_HASH_MISMATCH", f"Missing source checksum: {checksum}", 4)
+    digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    if checksum.read_bytes() != f"{digest}  {source_path.name}\n".encode("ascii"):
+        raise FirmanderError("DOCUMENT_HASH_MISMATCH", f"Archived source changed: {source_path}", 4)
+    archived = read_yaml(source_path)
+    if archived != source:
+        raise FirmanderError("INVOICE_INPUT_MISMATCH", f"Input source no longer matches issued invoice: {source_path}", 4)
+    return archived, True
+
 def _lock(root: Path) -> Path:
     return root / ".firmander" / "lock"
 
@@ -163,6 +232,7 @@ def issue_draft(root: Path) -> dict[str, Any]:
                 if not final_path.is_file() or read_yaml(final_path) != issued:
                     raise FirmanderError("NUMBER_COLLISION", "Issued record path or content does not match expected location", 4)
                 ensure_checksum(final_path)
+                _archive_invoice_input(final_path, draft)
                 state_path = root / "numbering" / "issued.yaml"
                 state = numbering_state(root)
                 state["years"][str(model.year)] = {
@@ -177,6 +247,8 @@ def issue_draft(root: Path) -> dict[str, Any]:
                 stale.unlink()
                 sync_directory(stale.parent)
                 return {"invoice_number": model.invoice_number, "recovered": True,
+                        "issued_yaml": str(final_path),
+                        "input_yaml": str(_issued_input_path(final_path)),
                         "amounts": issued["amounts"],
                         "notice": "Previously issued local YAML found; no duplicate created."}
         expected, expected_seq, _ = next_number(root, company, model.year)
@@ -209,6 +281,7 @@ def issue_draft(root: Path) -> dict[str, Any]:
         path = folder / f"{basename}.yaml"
         write_yaml(path, final, create_only=True)
         ensure_checksum(path)
+        source_path = _archive_invoice_input(path, draft)
         # A crash before this point leaves an issued record that next_number() scans.
         # Store high-water state after the durable issued document exists.
         state_path = root / "numbering" / "issued.yaml"
@@ -223,6 +296,7 @@ def issue_draft(root: Path) -> dict[str, Any]:
         existing_path.unlink()
         sync_directory(existing_path.parent)
         return {"invoice_number": model.invoice_number, "issued_yaml": str(path),
+                "input_yaml": str(source_path),
                 "amounts": amount, "notice": "LOCAL YAML ONLY — no PDF, UBL XML or Peppol transmission"}
 
 

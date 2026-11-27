@@ -71,6 +71,10 @@ def read_issued(root: Path) -> list[dict[str, Any]]:
     """Scan immutable YAML files too: recovery after power loss before state update."""
     result = []
     for path in (root / "documents" / "issued").glob("*/*.yaml"):
+        # Only the document matching its containing directory is an issued
+        # record. Adjacent *.input.yaml files are source snapshots, not invoices.
+        if path.name != f"{path.parent.name}.yaml":
+            continue
         checksum = path.with_suffix(".sha256")
         if checksum.is_file():
             digest = hashlib.sha256(path.read_bytes()).hexdigest()

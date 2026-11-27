@@ -153,7 +153,7 @@ firmander info [--format json]                           # config paths + counts
 firmander --data-dir                                    # display selected path + usage, exit 2
 firmander --company sro invoice new [--from input.yaml|input.json|-]
 firmander --company sro invoice show [--format json]
-firmander --company sro invoice check [--format json]
+firmander --company sro invoice check [--format table|json]
 firmander --company sro invoice edit [--from input.yaml|input.json|-]
 firmander --company sro invoice cancel [--yes]
 firmander --company sro invoice issue [--yes] # LOCAL YAML ONLY
@@ -260,3 +260,86 @@ invalid formulas repeat the price question, and computed results are rounded
 at most to four decimal places with ROUND_HALF_UP. Persisted invoice drafts and
 service templates always contain a simple decimal-string `unit_price`. XML
 imports and YAML/JSON inputs never execute formulas.
+
+## Partial command groups show help (v0.1.0a23)
+
+A command **group without a subcommand** is a request for the available
+commands, not a usage error. These print Typer's normal help and exit with
+status `0` (including when the group is preceded by `--lang sk`):
+
+```bash
+firmander
+firmander company
+firmander customer
+firmander config
+firmander invoice
+firmander service
+firmander unit
+firmander --lang sk invoice
+```
+
+A typo such as `firmander invoice unknown` still exits with status `2` and
+suggests `firmander invoice --help`, without a traceback. Similarly, missing
+required values for actual leaf commands remain usage errors. This preserves
+reliable failure detection in scripts. `firmander invoice numbering` is a
+separate group with a useful default action (preview the next number), so it
+continues to execute that action rather than showing only a help menu.
+
+## Saved invoice input source (v0.1.0a24)
+
+On local `invoice issue`, Firmander now archives the last edited draft's input
+fields next to the issued document, under `<invoice-number>_<date>.input.yaml`,
+with a separate SHA-256 checksum. Only the original `<basename>.yaml` is treated
+as an issued invoice for counting, numbering and `invoice list`.
+
+```bash
+firmander invoice source FV-2026-0001
+firmander invoice source FV-2026-0001 --output next-invoice.yaml
+# Edit dates, quantities, rates or prices in next-invoice.yaml
+firmander invoice new --from next-invoice.yaml
+```
+
+The export option refuses to overwrite an existing file. Existing historical
+issued records without a source sidecar can be reconstructed as editable YAML
+from their stored fields, with a warning distinguishing reconstruction from an
+original preserved input. The issued invoice and its snapshot remain unchanged.
+`invoice source` never changes the issued archive. The sidecar is immutable;
+edit only an exported copy. PDF and Peppol generation are still absent.
+
+## Interactive price entry and save-as-service (v0.1.0a25)
+
+CLI `--help` text is English in every locale. Questions in the interactive
+invoice form are translated separately. In a Linux TTY the unit price field
+uses `readline`, so Left/Right and Home/End edit the entered expression rather
+than emitting terminal escape sequences.
+
+Once an interactive, manually entered line is complete, Firmander can save
+its description, unit, price and VAT rate as a new service template in the
+company-specific `services/` directory. The template does not save invoice
+quantity and existing templates are never overwritten. The optional prompt
+is skipped for previously selected service templates, edits and stdin scripts.
+
+### Draft validation display (`invoice check`)
+
+`invoice check` defaults to a human-friendly summary: draft number and dates,
+customer display name, line items, VAT breakdown and total. Its **CHECK OK**
+result means only that the implemented local schema, business checks and
+Decimal arithmetic succeeded. It does **not** certify tax/legal compliance or
+Peppol/UBL validity. `--format json` retains the previous stable nested
+`invoice` and `amounts` schema, pretty-printed with two-space indentation.
+No invoice is issued or modified by this read-only command.
+
+## Invoice presentation
+
+```bash
+firmander invoice check                      # readable, localized draft validation
+firmander invoice check --format json        # pretty JSON for scripts
+firmander invoice issue                      # confirm and show human-friendly local record
+firmander invoice issue --yes --format json  # JSON result without prompt
+```
+
+An issue report contains invoice number, issued customer snapshot, dates,
+invoice lines, VAT breakdown, totals and paths to the original YAML and
+editable input YAML. The issued record is still **YAML only**; PDF, XML and
+Peppol transmission are not implemented. `--format json` returns the core
+result structure; scripts must not parse the localized human report.

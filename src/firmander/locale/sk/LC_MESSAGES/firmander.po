@@ -314,12 +314,8 @@ msgstr "Zrušiť koncept"
 msgid "Finalize invoice locally"
 msgstr "Lokálne vystaviť faktúru"
 
-msgid ""
-"A single registered company is used automatically; choose a default if you add "
-"more."
-msgstr ""
-"Ak je registrovaná iba jedna firma, použije sa automaticky; pri viacerých vyberte "
-"predvolenú."
+msgid "A single registered company is used automatically; choose a default if you add more."
+msgstr "Ak je registrovaná iba jedna firma, použije sa automaticky; pri viacerých vyberte predvolenú."
 
 msgid "Choose a default company (0 to cancel):"
 msgstr "Vyberte predvolenú firmu (0 pre zrušenie):"
@@ -459,12 +455,8 @@ msgstr "ID zákazníka bolo upravené na:"
 msgid "Customer IDs: uppercase becomes lowercase, spaces become '_' (2–64 characters)."
 msgstr "ID zákazníka: veľké písmená sa zmenia na malé, medzery na '_' (2 až 64 znakov)."
 
-msgid ""
-"Customer ID must start with a letter and contain 2–64 characters (a-z, 0-9, '_' or"
-" '-'); uppercase and spaces are normalized automatically"
-msgstr ""
-"ID zákazníka musí začínať písmenom a mať 2 až 64 znakov (a-z, 0-9, '_' alebo '-');"
-" veľké písmená a medzery sa upravia automaticky"
+msgid "Customer ID must start with a letter and contain 2–64 characters (a-z, 0-9, '_' or '-'); uppercase and spaces are normalized automatically"
+msgstr "ID zákazníka musí začínať písmenom a mať 2 až 64 znakov (a-z, 0-9, '_' alebo '-'); veľké písmená a medzery sa upravia automaticky"
 
 msgid "Year to configure"
 msgstr "Rok, pre ktorý nastaviť číslovanie"
@@ -562,7 +554,6 @@ msgstr "Predbežné číslo rozpracovanej faktúry sa zmení"
 
 msgid "Accept draft renumbering?"
 msgstr "Súhlasíte s prečíslovaním konceptu?"
-
 
 msgid "An active draft already exists"
 msgstr "Existuje rozpracovaná faktúra"
@@ -689,3 +680,103 @@ msgstr "Percentá musia nasledovať po čísle, napr. 0.5%"
 
 msgid "Unit price must be between 0 and 999999999.9999 EUR"
 msgstr "Jednotková cena musí byť v rozsahu 0 až 999999999.9999 EUR"
+
+msgid "Note: this invoice predates input archiving; input reconstructed from the issued record."
+msgstr "Poznámka: Táto faktúra vznikla pred archiváciou vstupov; vstup bol odvodený z vystaveného záznamu."
+
+msgid "Editable invoice input saved to"
+msgstr "Upraviteľný vstup faktúry bol uložený do"
+
+
+msgid "Completed item:"
+msgstr "Hotová položka:"
+
+msgid "Save this item as a reusable service?"
+msgstr "Uložiť túto položku medzi preddefinované služby?"
+
+msgid "A service with this ID already exists:"
+msgstr "Služba s týmto ID už existuje:"
+
+msgid "Choose another service ID?"
+msgstr "Chcete vybrať iné ID služby?"
+
+msgid "Current invoice item cancelled; saved items are unchanged."
+msgstr "Zadávanie aktuálnej položky bolo zrušené; predchádzajúce položky zostali zachované."
+
+msgid "Press Ctrl+C while entering an item to discard only that item."
+msgstr "Klávesmi Ctrl+C počas zadávania zrušíte iba aktuálnu položku."
+
+msgid "No items yet: [r]etry item or [c]ancel invoice"
+msgstr "Zatiaľ bez položiek: [r] skúsiť znova alebo [c] zrušiť faktúru"
+
+msgid "Choose r or c."
+msgstr "Vyberte r alebo c."
+
+msgid "Current service sorting:"
+msgstr "Aktuálne zoradenie služieb:"
+
+msgid "Created (new services last)"
+msgstr "Podľa pridania (nové služby na konci)"
+
+msgid "Name (alphabetical by description)"
+msgstr "Podľa názvu (abecedne podľa popisu)"
+
+msgid "Service sorting saved:"
+msgstr "Zoradenie služieb uložené:"
+
+msgid "Invoice check"
+msgstr "Kontrola faktúry"
+
+msgid "Status"
+msgstr "Stav"
+
+msgid "Draft (provisional number)"
+msgstr "Koncept (predbežné číslo)"
+
+msgid "Supply date"
+msgstr "Dátum dodania"
+
+msgid "VAT rate"
+msgstr "Sadzba DPH"
+
+msgid "VAT breakdown"
+msgstr "Rozpis DPH"
+
+msgid "Tax base"
+msgstr "Základ dane"
+
+msgid "VAT amount"
+msgstr "Suma DPH"
+
+msgid "Note"
+msgstr "Poznámka"
+
+msgid "CHECK OK: Local input validation and arithmetic passed."
+msgstr "KONTROLA OK: Lokálna validácia vstupu a výpočty prešli."
+
+msgid "Not verified: Tax law compliance, Peppol/UBL XML, delivery."
+msgstr "Neoverené: súlad s daňovými predpismi, Peppol/UBL XML, doručenie."
+
+msgid "Due date"
+msgstr "Dátum splatnosti"
+
+msgid "Invoice issued locally"
+msgstr "Faktúra lokálne vystavená"
+
+msgid "Issued locally (YAML only)"
+msgstr "Vystavená lokálne (iba YAML)"
+
+msgid "Previously issued record recovered; no duplicate invoice created."
+msgstr "Obnovený záznam už vystavenej faktúry; nevznikla duplicita."
+
+msgid "Issued invoice file"
+msgstr "Súbor vystavenej faktúry"
+
+msgid "Archived editable input"
+msgstr "Archivovaný upraviteľný vstup"
+
+msgid "Notice: Only local YAML was saved; no PDF, UBL XML or Peppol transmission."
+msgstr "Upozornenie: Uložený bol iba lokálny YAML; nevzniklo PDF ani UBL XML a nič sa neposlalo cez Peppol."
+
+msgid "(YAML only: no PDF, XML or Peppol)"
+msgstr "(iba YAML: bez PDF, XML alebo Peppol)"

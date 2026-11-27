@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a22 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
+> **Status: v0.1.0a30 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
 
 ## Invoice core — first implementation (v0.1.0a11)
 
@@ -74,16 +74,32 @@ firmander invoice numbering set --year 2027 --number-format 'FV-{YYYY}-{NNNN}' -
 firmander invoice numbering edit                       # advanced manual edit in $EDITOR
 firmander --company moja-sro invoice numbering --year 2026
 firmander --company moja-sro invoice new --from examples/invoice.yaml
-firmander --company moja-sro invoice check --format json
+firmander --company moja-sro invoice check                 # readable local validation and totals
+firmander --company moja-sro invoice check --format json   # pretty JSON for scripts
 firmander --company moja-sro invoice show
 firmander --company moja-sro invoice edit             # uses $EDITOR
 firmander --company moja-sro invoice edit --from examples/invoice.yaml
 firmander --company moja-sro invoice cancel           # release provisional number
-firmander --company moja-sro invoice issue             # prompts for confirmation
+firmander --company moja-sro invoice issue             # confirmation, readable local YAML summary
+firmander --company moja-sro invoice issue --yes --format json # structured result for scripts
 firmander --company moja-sro invoice list             # draft + issued (draft first)
 firmander --company moja-sro invoice list --status draft   # only active draft
 firmander --company moja-sro invoice list --status issued  # only issued
 ```
+
+### Checking and issuing invoices (v0.1.0a30)
+
+`firmander invoice check` presents the active draft in a readable, localized
+report (customer, dates, items, VAT breakdown and totals). This is **only** a
+local input/arithmetic check, not legal/VAT-regime or Peppol validation.
+
+`firmander invoice issue` similarly shows a readable issued-record summary,
+including the saved YAML paths and a clear notice that **no PDF, UBL XML or
+Peppol delivery** occurred. Both commands accept `--format json` for a pretty
+printed, machine-readable representation (`invoice issue --yes --format json`
+for non-interactive use). Invalid formats fail **before** any issuance side
+effects. Human reports read the immutable issued customer snapshot, not a
+possibly modified live customer profile.
 
 ### Existing invoice draft: prevent lost data (v0.1.0a20)
 
@@ -173,6 +189,31 @@ firmander service show firmware-development
 firmander service edit firmware-development  # $EDITOR; validates changes
 firmander invoice new
 ```
+
+Service sorting is **configurable per company** and defaults to insertion order
+(`created`). The alternative `name` sorts alphabetically by service description:
+
+```bash
+firmander service sort                    # interactive choice, persisted
+firmander service sort --by name          # non-interactive configuration
+firmander service sort --by created
+firmander service list --sort name        # temporary override, not persisted
+```
+
+Selection via `?` during invoice entry uses the saved preference. The setting
+lives in `<root>/company.yaml` under `services: {sort: created}`. Each individual
+service YAML carries immutable `created_at` and `created_seq` metadata; no
+separate order index is needed after migration. Deleting a service YAML simply
+removes it from the catalog. Changing its description or price does not alter
+its creation order, while alphabetical order updates automatically.
+
+On first catalog access, existing a28 `service-order.yaml` is migrated into the
+service YAML metadata and the obsolete index is removed. Older entries without
+an index are ordered by file modification time **once during migration**;
+this is only an approximation of historical creation order. **Back up the data
+directory before upgrading**, because this one-time migration writes service
+YAML files. The UTC `created_at` for migrated records is estimated from the
+pre-migration file modification time; `created_seq` preserves their order.
 
 During invoice entry, type `?` at **Description / service ID** to see the
 catalog, then enter a service ID or list number (or any new description).
@@ -538,3 +579,74 @@ amounts; it does not establish VAT or tax treatment.
 Company-specific units are **not automatically valid UBL/Peppol unit codes**;
 UBL export will require a separate, verified mapping to a supported unit-code
 standard before such an invoice can be transmitted.
+
+### Command discovery (v0.1.0a24)
+
+Enter a command group without a subcommand to see its available operations:
+`firmander`, `firmander invoice`, `firmander customer`, `firmander company`,
+`firmander service`, `firmander config` or `firmander unit`. The command list
+is printed as help with exit status `0`, without an error traceback. A typo
+in a command name remains an error and suggests the corresponding `--help`.
+
+
+### Reuse the input of a locally issued invoice (v0.1.0a24)
+
+Every newly issued YAML invoice retains a separate `<basename>.input.yaml`
+containing the final saved draft input (customer ID, dates, items, prices, tax
+rates and note) plus a checksum. To prepare another invoice without editing the
+issued record:
+
+```bash
+firmander invoice source FV-2026-0001 --output next-invoice.yaml
+# Edit next-invoice.yaml: especially dates and amounts
+firmander invoice new --from next-invoice.yaml
+```
+
+Older issued YAML invoices still allow `invoice source NUMBER`, but the command
+will say the input was reconstructed from the issued record rather than
+previously archived. Do not edit files inside `documents/issued/`.
+
+## Terminal editing and service reuse (v0.1.0a26)
+
+Command help (`firmander --help`, `firmander invoice --help`, etc.) uses
+**English descriptions consistently**, irrespective of the selected `--lang`.
+Interactive questions and error messages still use `--lang sk` or `--lang en`.
+This keeps help and shell command references stable across locales.
+
+The **unit-price input line** now uses Python's `readline`-enabled terminal
+input on Linux, even when it has no default value. Arrow keys, Home/End,
+Backspace and Delete work for editing expressions such as `3000*1.05`.
+The initial value is drawn only once: a redundant early `readline.redisplay()`
+call previously caused the prompt and price to be printed twice on some terminals.
+Redirected input / noninteractive scripts still use the existing prompt
+behavior; `invoice new --from` remains deterministic.
+
+After entering **description → unit → quantity → price → VAT** for a new,
+manually entered line, an interactive terminal asks:
+
+```text
+Save this item as a reusable service? [y/N]:
+Service ID: software-development
+```
+
+The suggested ID is derived from the description and is editable. Confirming
+saves the description, unit, unit price and VAT rate into the current
+company's `services/<id>.yaml`; **quantity is not saved** because it changes
+from invoice to invoice. The catalog never replaces an existing ID silently.
+If the suggested ID exists, choose a different one or skip saving. Skipping
+or failing to save a service does **not** discard the invoice line.
+This extra prompt is not shown when editing a line, selecting an existing
+service, importing an invoice from YAML/JSON, or piping input into the CLI.
+
+
+### Cancel only the current invoice item (interactive mode)
+
+During `firmander invoice new`, pressing **Ctrl+C while answering an item
+field** (description, unit, quantity, price, VAT rate or template prompt)
+discards that unfinished item, without aborting the whole invoice wizard.
+For the very first item, choose **r** to retry or **c** to cancel the invoice
+setup. With existing items, you return to the items menu and can choose **a**
+to retry, **e** to edit, or **f** to finish. An interrupted item edit leaves
+the original line unchanged. Ctrl+C outside the item editor still cancels
+the overall command. The price prompt supports arrow editing without
+duplicating the prompt label.

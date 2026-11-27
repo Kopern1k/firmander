@@ -33,7 +33,7 @@ except ImportError:  # pragma: no cover - compatibility with older Typer
 
 from firmander.core.invoices import (
     new_draft, inspect_draft, current_draft, update_draft, cancel_draft,
-    issue_draft, list_issued, list_invoices,
+    issue_draft, list_issued, list_invoices, issued_invoice_input,
 )
 from firmander.core.invoice_models import InvoiceInput, InvoiceLine, calculate, decimal_text
 from firmander.core.price_expression import price_from_input
@@ -57,7 +57,9 @@ from firmander.core.serialization import load_document
 from firmander.core.contact import validate_phone, validate_email, normalize_document_contact
 from firmander.core.services.company import create_company
 from firmander.core.services.customer import create_customer
-from firmander.core.services_catalog import add_service, get_service, list_services
+from firmander.core.services_catalog import (
+    add_service, get_service, list_services, service_sort, set_service_sort,
+)
 from firmander.core.validation import check_company, check_customer, validate_id
 from firmander.core.identifiers import (
     validate_ico, validate_dic, validate_vat_id, validate_iban, validate_bic,
@@ -67,13 +69,13 @@ from .i18n import configure, tr
 from .company_selector import select_company
 from .editable_prompt import editable_prompt
 
-app = typer.Typer(no_args_is_help=True, help="Firmander: local-first business toolkit")
-company_app = typer.Typer(no_args_is_help=True, help="Manage isolated company profiles")
-customer_app = typer.Typer(no_args_is_help=True, help="Manage customers")
-config_app = typer.Typer(no_args_is_help=True, help="Show global configuration")
-invoice_app = typer.Typer(no_args_is_help=True, help="Invoice drafts and local records")
-service_app = typer.Typer(no_args_is_help=True, help="Reusable invoice line templates")
-unit_app = typer.Typer(no_args_is_help=True, help="Company-local invoice units")
+app = typer.Typer(no_args_is_help=False, help="Firmander: local-first business toolkit")
+company_app = typer.Typer(no_args_is_help=False, help="Manage isolated company profiles")
+customer_app = typer.Typer(no_args_is_help=False, help="Manage customers")
+config_app = typer.Typer(no_args_is_help=False, help="Show global configuration")
+invoice_app = typer.Typer(no_args_is_help=False, help="Invoice drafts and local records")
+service_app = typer.Typer(no_args_is_help=False, help="Reusable invoice line templates")
+unit_app = typer.Typer(no_args_is_help=False, help="Company-local invoice units")
 numbering_app = typer.Typer(no_args_is_help=False, help="Inspect or configure invoice number series")
 app.add_typer(company_app, name="company")
 app.add_typer(customer_app, name="customer")
@@ -82,6 +84,22 @@ app.add_typer(invoice_app, name="invoice")
 invoice_app.add_typer(numbering_app, name="numbering")
 app.add_typer(service_app, name="service")
 app.add_typer(unit_app, name="unit")
+
+
+def _group_help(ctx: typer.Context) -> None:
+    """A bare command group is a request for available actions, not an error.
+
+    ``no_args_is_help=True`` in Typer raises NoArgsIsHelpError even after
+    rendering the help when standalone_mode=False. Explicit callbacks avoid
+    that exception and give exit status 0 with both Typer's Click backends.
+    """
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+
+
+for _group in (company_app, customer_app, config_app, invoice_app,
+               service_app, unit_app):
+    _group.callback(invoke_without_command=True)(_group_help)
 
 
 @app.callback(invoke_without_command=True)
@@ -93,7 +111,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a22")
+        typer.echo("Firmander 0.1.0a30")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -1021,8 +1039,7 @@ def _invoice_unit(root: Path, default: str = 'pcs') -> str:
 def _invoice_price(default: str | None) -> str:
     """Immediate expression feedback, explicit acceptance and numeric-only storage."""
     while True:
-        proposed = (typer.prompt(tr('Unit price without VAT (EUR)'), default=default)
-                    if default is not None else typer.prompt(tr('Unit price without VAT (EUR)')))
+        proposed = editable_prompt(tr('Unit price without VAT (EUR)'), default)
         try:
             result = price_from_input(proposed)
         except ValueError as exc:
@@ -1088,12 +1105,64 @@ def _invoice_item(root: Path, existing: dict | None = None) -> dict:
         return rate
     vat_rate = invoice_prompt('VAT rate (%)', default_rate, rate_for_company)
     try:
-        return InvoiceLine.model_validate({
+        line = InvoiceLine.model_validate({
             'description': description, 'unit': unit, 'quantity': quantity,
             'unit_price': unit_price, 'vat_rate': vat_rate,
         }).model_dump()
     except ValueError as exc:
         raise FirmanderError('INVOICE_INVALID', str(exc), 3) from exc
+    # Only manual, newly entered lines are candidates for a new template.
+    # Existing service selections already have a catalog entry; editing a line
+    # must not unexpectedly save new entries either.
+    if existing is None and selected is None and sys.stdin.isatty():
+        _offer_save_invoice_service(root, line)
+    return line
+
+
+def _offer_save_invoice_service(root: Path, line: dict) -> None:
+    """Optionally save a completed manual line as reusable company-local YAML.
+
+    A failed/duplicate template save must never discard the invoice line.
+    The catalog intentionally contains defaults, not a persistent link to
+    the invoice line (changing service prices cannot change issued invoices).
+    """
+    typer.echo(f"{tr('Completed item:')} {line['description']} | "
+               f"{line['unit_price']} EUR/{line['unit']} | "
+               f"{tr('VAT rate (%)')} {line['vat_rate']}%")
+    if not typer.confirm(tr('Save this item as a reusable service?'), default=False):
+        return
+    try:
+        proposed_id = slugify(line['description'])
+    except FirmanderError:
+        proposed_id = None
+    while True:
+        raw_id = editable_prompt(tr('Service ID'), proposed_id).strip()
+        try:
+            service_id = _valid_service_id(raw_id)
+        except ValueError as exc:
+            typer.echo(f"ERROR [SERVICE_INVALID]: {tr(str(exc))}", err=True)
+            typer.echo(tr('Please try again.'), err=True)
+            continue
+        try:
+            path = add_service(root, {
+                'schema_version': 1, 'id': service_id,
+                'description': line['description'], 'unit': line['unit'],
+                'unit_price': line['unit_price'], 'vat_rate': line['vat_rate'],
+            })
+        except FirmanderError as exc:
+            if exc.code == 'ALREADY_EXISTS':
+                typer.echo(f"ERROR [SERVICE_EXISTS]: "
+                           f"{tr('A service with this ID already exists:')} {service_id}", err=True)
+                if not typer.confirm(tr('Choose another service ID?'), default=True):
+                    return
+                proposed_id = None
+                continue
+            # Catalog persistence is independent of the invoice. Do not lose
+            # the completed line if a service cannot be saved to disk.
+            typer.echo(f"ERROR [{exc.code}]: {localized_error(exc)}", err=True)
+            return
+        typer.echo(f"{tr('Service saved.')}: {path}")
+        return
 
 
 def _print_invoice_items(lines: list[dict], details: dict) -> None:
@@ -1110,23 +1179,57 @@ def _print_invoice_items(lines: list[dict], details: dict) -> None:
     typer.echo(f"  {tr('Total with VAT')}: {totals['total']} EUR")
 
 
+def _try_invoice_item(root: Path, existing: dict | None = None) -> dict | None:
+    """Ctrl+C inside a line editor cancels only that pending line.
+
+    Typer translates interrupts raised by its prompts into ``Abort``. Our
+    readline text-entry helper instead raises ``KeyboardInterrupt``. Catch
+    both here (not at the app entrypoint), so a partially edited invoice line
+    cannot destroy other lines already entered in this wizard. The completed
+    line is committed to ``lines`` only after all its fields validate.
+    """
+    try:
+        return _invoice_item(root, existing=existing)
+    except (TyperAbort, KeyboardInterrupt):
+        typer.echo("\n" + tr("Current invoice item cancelled; saved items are unchanged."), err=True)
+        return None
+
+
 def _invoice_items(root: Path, details: dict) -> list[dict]:
     lines: list[dict] = []
     typer.echo(tr("Invoice items: enter a description or type '?' to browse predefined services."))
+    typer.echo(tr("Press Ctrl+C while entering an item to discard only that item."))
     while True:
         if not lines:
-            lines.append(_invoice_item(root))
+            candidate = _try_invoice_item(root)
+            if candidate is None:
+                # No valid lines yet: offer another attempt, but do not allow
+                # saving an empty invoice. Cancel here aborts the full wizard.
+                while True:
+                    choice = typer.prompt(tr("No items yet: [r]etry item or [c]ancel invoice"),
+                                          default='r').strip().lower()
+                    if choice in ('r', 'retry'):
+                        break
+                    if choice in ('c', 'cancel', 'q', 'quit'):
+                        raise TyperAbort()
+                    typer.echo(tr("Choose r or c."), err=True)
+                continue
+            lines.append(candidate)
         _print_invoice_items(lines, details)
         action = typer.prompt(tr("Next: [a]dd item, [e]dit item, [d]elete item, [f]inish"),
                               default='f').strip().lower()
         if action in ('f', 'finish', 'n', 'no'):
             return lines
         if action in ('a', 'add', 'y', 'yes'):
-            lines.append(_invoice_item(root))
+            candidate = _try_invoice_item(root)
+            if candidate is not None:
+                lines.append(candidate)
             continue
         if action in ('e', 'edit'):
             index = _invoice_item_number(lines)
-            lines[index] = _invoice_item(root, existing=lines[index])
+            candidate = _try_invoice_item(root, existing=lines[index])
+            if candidate is not None:
+                lines[index] = candidate
             continue
         if action in ('d', 'delete'):
             index = _invoice_item_number(lines)
@@ -1158,9 +1261,10 @@ def _valid_description(value: str) -> str:
 
 
 @service_app.command("list")
-def service_list(ctx: typer.Context, fmt: str = typer.Option('table', '--format')) -> None:
+def service_list(ctx: typer.Context, fmt: str = typer.Option('table', '--format'),
+                 sort: Optional[str] = typer.Option(None, '--sort', help='Override ordering: created|name')) -> None:
     """List reusable services, including prices and tax defaults."""
-    items = list_services(root_from(ctx))
+    items = list_services(root_from(ctx), sort=sort)
     if fmt == 'table':
         if not items:
             typer.echo(tr("No predefined services. Use 'firmander service add --from FILE'."))
@@ -1170,6 +1274,26 @@ def service_list(ctx: typer.Context, fmt: str = typer.Option('table', '--format'
                        f"DPH {item['vat_rate']}%")
     else:
         output(items, fmt)
+
+
+@service_app.command("sort")
+def service_sort_command(
+    ctx: typer.Context,
+    by: Optional[str] = typer.Option(None, '--by', help='Persist ordering: created|name'),
+) -> None:
+    """Choose how services are ordered in lists and invoice item selection."""
+    root = root_from(ctx)
+    current = service_sort(root)
+    if by is None:
+        typer.echo(f"{tr('Current service sorting:')} {current}")
+        typer.echo(f"  1. {tr('Created (new services last)')}")
+        typer.echo(f"  2. {tr('Name (alphabetical by description)')}")
+        answer = typer.prompt(tr("Selection"), default='1' if current == 'created' else '2').strip()
+        if answer not in ('1', '2'):
+            raise FirmanderError('INVALID_CHOICE', 'Choose 1 or 2', 3)
+        by = 'created' if answer == '1' else 'name'
+    set_service_sort(root, by)
+    typer.echo(f"{tr('Service sorting saved:')} {by}")
 
 
 @service_app.command("add")
@@ -1204,10 +1328,18 @@ def service_show(ctx: typer.Context, service_id: str,
 @service_app.command("edit")
 def service_edit(ctx: typer.Context, service_id: str) -> None:
     root = root_from(ctx)
-    get_service(root, service_id)
+    # Migrate legacy service metadata before opening $EDITOR.
+    list_services(root)
+    original = get_service(root, service_id)
     def validate(doc: dict) -> None:
         from firmander.core.services_catalog import _parse
-        _parse(doc)
+        proposed = _parse(doc)
+        if proposed.id != service_id:
+            raise FirmanderError('SERVICE_ID_MISMATCH', 'Cannot change a service ID by editing YAML', 3)
+        if (proposed.created_at != original.get('created_at') or
+                proposed.created_seq != original.get('created_seq')):
+            raise FirmanderError('SERVICE_METADATA_LOCKED',
+                                 'Cannot change created_at or created_seq in service edit', 3)
     edit_yaml(root / 'services' / f'{service_id}.yaml', validate)
     typer.echo(tr("Service saved."))
 
@@ -1446,7 +1578,7 @@ def _handle_active_invoice_draft(ctx: typer.Context, root: Path, *, imported: bo
             invoice_edit(ctx, from_file=None, input_format="auto")
             return False
         elif choice in {"i", "issue"}:
-            invoice_issue(ctx, yes=False)
+            invoice_issue(ctx, yes=False, fmt="table")
             return False
         elif choice in {"r", "remove"}:
             if typer.confirm(
@@ -1525,9 +1657,96 @@ def invoice_show(ctx: typer.Context, fmt: str = typer.Option("table", "--format"
     output(current_draft(root_from(ctx)), fmt)
 
 
+def _print_invoice_details(invoice: dict[str, Any], amounts: dict[str, Any],
+                           customer_name: str) -> None:
+    """Display validated invoice input and authoritative Decimal-based totals.
+
+    Both ``invoice check`` and ``invoice issue`` use this renderer; it never
+    computes totals independently of the core calculation engine.
+    """
+    currency = amounts["currency"]
+    typer.echo(f"{tr('Customer')}: {customer_name} ({invoice['customer_id']})")
+    typer.echo(f"{tr('Issue date')}: {invoice['issue_date']}")
+    typer.echo(f"{tr('Supply date')}: {invoice['supply_date']}")
+    typer.echo(f"{tr('Due date')}: {invoice['due_date']}")
+    typer.echo("")
+    typer.echo(tr('Invoice items:'))
+    for index, line in enumerate(amounts['items'], start=1):
+        typer.echo(f"  {index}. {line['description']}")
+        typer.echo(
+            f"     {line['quantity']} {line['unit']} × {line['unit_price']} {currency}"
+            f" = {line['net']} {currency} {tr('(without VAT)')}"
+            f" | {tr('VAT rate')}: {line['vat_rate']}%"
+        )
+
+    typer.echo("")
+    typer.echo(f"{tr('VAT breakdown')}:")
+    for group in amounts['tax_breakdown']:
+        typer.echo(
+            f"  {group['vat_rate']}%  |  {tr('Tax base')}: {group['net']} {currency}"
+            f"  |  {tr('VAT amount')}: {group['vat']} {currency}"
+        )
+    typer.echo("")
+    typer.echo(f"{tr('Subtotal without VAT')}: {amounts['net_total']} {currency}")
+    typer.echo(f"{tr('VAT total')}: {amounts['vat_total']} {currency}")
+    typer.echo(f"{tr('Total with VAT')}: {amounts['total']} {currency}")
+    if invoice.get('note'):
+        typer.echo(f"{tr('Note')}: {invoice['note']}")
+
+
+def _print_invoice_check(checked: dict[str, Any], root: Path) -> None:
+    """Human-friendly local draft check, distinct from machine-readable JSON."""
+    invoice = checked["invoice"]
+    customer = get_customer(root, invoice["customer_id"])
+    typer.echo(f"{tr('Invoice check')} — {invoice['invoice_number']}")
+    typer.echo(f"{tr('Status')}: {tr('Draft (provisional number)')}")
+    _print_invoice_details(invoice, checked['amounts'], customer['name'])
+    typer.echo("")
+    typer.echo(tr('CHECK OK: Local input validation and arithmetic passed.'))
+    typer.echo(tr('Not verified: Tax law compliance, Peppol/UBL XML, delivery.'))
+
+
+def _print_invoice_issue(result: dict[str, Any], root: Path) -> None:
+    """Show the issued snapshot, not a Python representation of ``amounts``.
+
+    The snapshot is read from the durable issued record, not from mutable
+    company/customer profiles. This also works for interrupted-issue recovery.
+    """
+    invoice = next(
+        (row for row in read_issued(root)
+         if row['invoice_number'] == result['invoice_number']),
+        None,
+    )
+    if invoice is None:
+        raise FirmanderError(
+            'INVOICE_NOT_FOUND',
+            f"Issued invoice record not found: {result['invoice_number']}", 4,
+        )
+    typer.echo(f"{tr('Invoice issued locally')} — {invoice['invoice_number']}")
+    if result.get('recovered'):
+        typer.echo(tr('Previously issued record recovered; no duplicate invoice created.'))
+    typer.echo(f"{tr('Status')}: {tr('Issued locally (YAML only)')}")
+    _print_invoice_details(invoice, invoice['amounts'], invoice['customer_snapshot']['name'])
+    typer.echo('')
+    if result.get('issued_yaml'):
+        typer.echo(f"{tr('Issued invoice file')}: {result['issued_yaml']}")
+    if result.get('input_yaml'):
+        typer.echo(f"{tr('Archived editable input')}: {result['input_yaml']}")
+    typer.echo('')
+    typer.echo(tr('Notice: Only local YAML was saved; no PDF, UBL XML or Peppol transmission.'))
+
+
 @invoice_app.command("check")
-def invoice_check(ctx: typer.Context, fmt: str = typer.Option("table", "--format")) -> None:
-    output(inspect_draft(root_from(ctx)), fmt)
+def invoice_check(ctx: typer.Context, fmt: str = typer.Option("table", "--format", help="table|json")) -> None:
+    """Validate a draft and preview its totals; does not issue an invoice."""
+    if fmt not in ('table', 'json'):
+        raise FirmanderError('CLI_USAGE', '--format must be table or json', 2)
+    root = root_from(ctx)
+    checked = inspect_draft(root)
+    if fmt == 'json':
+        output(checked, 'json')
+    else:
+        _print_invoice_check(checked, root)
 
 
 @invoice_app.command("edit")
@@ -1569,15 +1788,51 @@ def invoice_cancel(ctx: typer.Context, yes: bool = typer.Option(False, "--yes"))
 
 
 @invoice_app.command("issue")
-def invoice_issue(ctx: typer.Context, yes: bool = typer.Option(False, "--yes")) -> None:
+def invoice_issue(
+    ctx: typer.Context,
+    yes: bool = typer.Option(False, "--yes", help="Skip interactive confirmation"),
+    fmt: str = typer.Option("table", "--format", help="table|json"),
+) -> None:
+    """Issue a local YAML record. This does not create/send an e-invoice."""
+    # Invalid output format must never create an issued invoice as a side effect.
+    if fmt not in ('table', 'json'):
+        raise FirmanderError('CLI_USAGE', '--format must be table or json', 2)
     root = root_from(ctx)
     doc = current_draft(root)
     if not yes and not typer.confirm(
         f"{tr('Finalize invoice locally')} {doc['invoice_number']}? "
-        "(YAML only: no PDF, XML or Peppol)", default=False
+        f"{tr('(YAML only: no PDF, XML or Peppol)')}", default=False
     ):
         return
-    output(issue_draft(root))
+    result = issue_draft(root)
+    if fmt == 'json':
+        output(result, 'json')
+    else:
+        _print_invoice_issue(result, root)
+
+
+@invoice_app.command("source")
+def invoice_source(
+    ctx: typer.Context,
+    number: str = typer.Argument(..., help="Number of an issued invoice"),
+    output_file: Optional[Path] = typer.Option(None, "--output", help="Save editable YAML copy to a new file"),
+) -> None:
+    """Show the original editable input of an issued invoice (or reconstruct old ones)."""
+    import yaml
+    from firmander.core.storage import write_yaml
+
+    source, archived = issued_invoice_input(root_from(ctx), number)
+    if not archived:
+        typer.echo(
+            tr("Note: this invoice predates input archiving; input reconstructed from the issued record."),
+            err=True,
+        )
+    if output_file is not None:
+        path = output_file.expanduser()
+        write_yaml(path, source, create_only=True)
+        typer.echo(f"{tr('Editable invoice input saved to')}: {path}")
+    else:
+        typer.echo(yaml.safe_dump(source, sort_keys=False, allow_unicode=True), nl=False)
 
 
 @invoice_app.command("list")

@@ -270,10 +270,27 @@ finalized record at:
 documents/issued/<safe-number>_<issue-date>/
     <safe-number>_<issue-date>.yaml
     <safe-number>_<issue-date>.sha256
+    <safe-number>_<issue-date>.input.yaml
+    <safe-number>_<issue-date>.input.sha256
 ```
 
 The display number (for example `2026/0043`) is preserved inside YAML; the
 filesystem name uses `2026_0043` because `/` cannot occur in a filename.
+The `.input.yaml` sidecar is the **user-editable input from the last saved
+invoice draft immediately before issue**. It contains the customer ID, dates,
+EUR currency, invoice lines (including entered quantity, unit price and VAT),
+and optional note. It excludes invoice number/status, issued snapshots and
+calculated totals, and is directly valid for `invoice new --from` after the
+user changes dates/prices/quantities as needed. It has its own SHA-256 file and
+must remain immutable alongside the issued document. This is a convenient
+reusable source, **not** a separate invoice or an official UBL document.
+Formulas typed at the price prompt are not stored: only their validated numeric
+result is present in both the draft and archived input.
+
+Old invoices issued before this feature remain valid without `.input.yaml`;
+`invoice source NUMBER` reconstructs editable values from their issued YAML and
+explicitly indicates that the original source was not archived.
+
 The issued YAML includes `issuer_snapshot`, `customer_snapshot`, totals,
 `delivery: not_sent`, and `artifact_status: local_yaml_only`. The SHA256
 checksum detects accidental modification but is not a signature or backup.
@@ -293,6 +310,38 @@ unit: h
 unit_price: '75.00'
 vat_rate: '23'
 ```
+
+Sort mode is configured per company in `company.yaml`:
+
+```yaml
+services:
+  sort: created  # or name
+```
+
+`created` (the default) means insertion order, recorded in each service YAML
+as `created_seq` together with a UTC `created_at` timestamp. `name` sorts by
+service description (Unicode casefold; not locale-specific collation).
+Service YAML files are the catalog's source of truth; deletion and edits don't
+need a secondary index update. Manual additions without metadata are assigned
+creation-order metadata the next time the catalog is accessed. First access to
+an old a28 catalog migrates any `.firmander/service-order.yaml` index into the
+service files and removes the obsolete index. With no legacy index, initial
+order is estimated from filesystem modification time; this is **not** a
+reliable historical creation timestamp. Back up company data before migration.
+
+Example service YAML after adding a new service:
+
+```yaml
+schema_version: 1
+id: sw_services
+description: Software development
+unit: h
+unit_price: '40'
+vat_rate: '23'
+created_at: '2026-11-27T18:40:00.000000Z'
+created_seq: 1
+```
+
 
 The catalog uses a strict Pydantic model and the same decimal restrictions as
 invoice lines. The currency is currently EUR, matching the initial invoice

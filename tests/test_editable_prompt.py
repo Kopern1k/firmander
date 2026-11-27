@@ -113,3 +113,37 @@ def test_home_delete_removes_prefix_without_retyping_format(runner, sandbox):
     finally:
         if child.isalive():
             child.close(force=True)
+
+@pytest.mark.skipif(os.name != 'posix', reason='PTY editing requires POSIX')
+def test_prefilled_prompt_is_rendered_once_and_still_editable():
+    """The readline startup hook must not print a second full prompt."""
+    pexpect = pytest.importorskip('pexpect')
+    env = os.environ.copy()
+    env.update({'PYTHONPATH': str(Path(__file__).resolve().parents[1] / 'src'),
+                'TERM': 'xterm'})
+    from io import StringIO
+    captured = StringIO()
+    child = pexpect.spawn(
+        sys.executable,
+        ['-c', 'from firmander.cli.editable_prompt import editable_prompt; '
+               'print("RESULT=" + editable_prompt("Unit price", "3618"))'],
+        cwd=str(Path(__file__).resolve().parents[1]), env=env,
+        encoding='utf-8', timeout=10,
+    )
+    child.logfile_read = captured
+    try:
+        child.expect('Unit price: ')
+        child.send('\x01')           # home
+        child.send('\x1b[3~')       # delete initial 3
+        child.send('4')              # now 4618
+        child.sendline('')
+        child.expect('RESULT=4618')
+        child.expect(pexpect.EOF)
+        child.close()
+        transcript = captured.getvalue()
+        assert child.exitstatus == 0, transcript
+        # Redrawing the buffer must not print a second copy of the label.
+        assert transcript.count('Unit price:') == 1, repr(transcript)
+    finally:
+        if child.isalive():
+            child.close(force=True)
