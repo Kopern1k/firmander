@@ -74,6 +74,32 @@ class InvoiceInput(StrictModel):
     currency: Literal["EUR"] = "EUR"
     items: list[InvoiceLine] = Field(min_length=1, max_length=1000)
     note: str | None = Field(default=None, max_length=2000)
+    # Human-readable payment details. Absence of a VS means "derive from the
+    # invoice number where possible"; it is not a floating point number.
+    payment_method: Literal['bank_transfer', 'cash'] = 'bank_transfer'
+    variable_symbol: str | None = None
+    # Human who prepared the invoice. Optional, PDF-only; not an EN 16931
+    # mandated signatory and not part of the seller's legal identity.
+    issued_by: str | None = Field(default=None, max_length=120)
+
+    @field_validator('issued_by')
+    @classmethod
+    def valid_issued_by(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        clean = value.strip()
+        if any(ord(char) < 32 for char in clean):
+            raise ValueError("Issued-by name must not contain control characters")
+        return clean or None
+
+    @field_validator('variable_symbol')
+    @classmethod
+    def valid_variable_symbol(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not re.fullmatch(r'[0-9]{1,10}', value):
+            raise ValueError('Variable symbol must contain 1–10 digits')
+        return value
 
     @field_validator("customer_id")
     @classmethod

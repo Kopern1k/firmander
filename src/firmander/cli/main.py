@@ -33,7 +33,8 @@ except ImportError:  # pragma: no cover - compatibility with older Typer
 
 from firmander.core.invoices import (
     new_draft, inspect_draft, current_draft, update_draft, cancel_draft,
-    issue_draft, list_issued, list_invoices, issued_invoice_input,
+    issue_draft, list_issued, list_invoices, issued_invoice_input, issued_invoice_details,
+    preview_draft_pdf,
 )
 from firmander.core.invoice_models import InvoiceInput, InvoiceLine, calculate, decimal_text
 from firmander.core.price_expression import price_from_input
@@ -111,7 +112,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a30")
+        typer.echo("Firmander 0.1.0a40")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -1573,7 +1574,7 @@ def _handle_active_invoice_draft(ctx: typer.Context, root: Path, *, imported: bo
             default="c",
         ).strip().lower()
         if choice in {"s", "show"}:
-            invoice_show(ctx, fmt="table")
+            invoice_show(ctx, number=None, fmt="table", open_viewer=False)
         elif choice in {"e", "edit"}:
             invoice_edit(ctx, from_file=None, input_format="auto")
             return False
@@ -1652,9 +1653,219 @@ def invoice_new(
             "notice": "Provisional number; final only on issue."})
 
 
+def _invoice_show_interactive() -> bool:
+    """Interactive only with a user-facing stdin and stdout TTY."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _show_selection_rows(root: Path, entries: list[dict[str, Any]], year: int) -> None:
+    """Human-only invoice picker; does not modify or issue any records."""
+    typer.echo(f"{tr('Invoices for year')} {year}:")
+    for index, item in enumerate(entries, 1):
+        state = tr('Draft') if item['status'] == 'draft' else tr('Issued')
+        # Customer name is the primary human-facing label; internal IDs remain
+        # in YAML/JSON. Issued records use the immutable invoice snapshot.
+        try:
+            if item['status'] == 'issued':
+                record = issued_invoice_details(root, item['invoice_number'])['invoice']
+                name = record.get('customer_snapshot', {}).get('name', item['customer_id'])
+            else:
+                name = get_customer(root, item['customer_id'])['name']
+        except FirmanderError:
+            name = item['customer_id']
+        customer_label = (name if name == item['customer_id'] else f"{name} ({item['customer_id']})")
+        typer.echo(
+            f"  {index}. [{state}] {item['invoice_number']}  "
+            f"{item['issue_date']}  {customer_label}  "
+            f"{item['total']} {item['currency']}"
+        )
+
+
+def _pick_invoice(root: Path, year: Optional[int], *, interactive: bool) -> str | None:
+    """Choose an existing draft/issued invoice, optionally filtered by year.
+
+    The menu is deliberately read-only. Non-interactive callers receive a
+    searchable list and never consume stdin or open a PDF viewer.
+    """
+    all_rows = list_invoices(root)
+    if not all_rows:
+        typer.echo(tr('No invoices found.'))
+        return None
+    years = sorted({int(row['issue_date'][:4]) for row in all_rows})
+    if year is None:
+        year = date.today().year if date.today().year in years else years[-1]
+        if interactive and len(years) > 1:
+            typer.echo(f"{tr('Available years')}: {', '.join(map(str, years))}")
+            while True:
+                chosen = typer.prompt(tr('Invoice year'), default=str(year)).strip()
+                if chosen in {'?', 'list'}:
+                    typer.echo(f"{tr('Available years')}: {', '.join(map(str, years))}")
+                    continue
+                if chosen.isdigit() and int(chosen) in years:
+                    year = int(chosen)
+                    break
+                typer.echo(f"{tr('Select an available year')}: {', '.join(map(str, years))}", err=True)
+    rows = [row for row in all_rows if int(row['issue_date'][:4]) == year]
+    if not rows:
+        typer.echo(f"{tr('No invoices for year')} {year}.")
+        return None
+    _show_selection_rows(root, rows, year)
+    if not interactive:
+        typer.echo(tr('Use invoice show NUMBER to view a record.'))
+        return None
+    while True:
+        chosen = typer.prompt(tr('Select invoice (number or list index, Enter to cancel)'), default='').strip()
+        if not chosen or chosen.lower() in {'c', 'q', 'cancel'}:
+            return None
+        # Exact numbers win over numerical list positions if ambiguous.
+        matching = [row for row in rows if row['invoice_number'] == chosen]
+        if not matching and chosen.isdigit() and 1 <= int(chosen) <= len(rows):
+            matching = [rows[int(chosen) - 1]]
+        if len(matching) == 1:
+            return matching[0]['invoice_number']
+        typer.echo(tr('Unknown invoice selection; choose a listed number or index.'), err=True)
+
+
+def _invoice_show_interactive() -> bool:
+    """Interactive only with a user-facing stdin and stdout TTY."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _show_selection_rows(root: Path, entries: list[dict[str, Any]], year: int) -> None:
+    """Human-only invoice picker; does not modify or issue any records."""
+    typer.echo(f"{tr('Invoices for year')} {year}:")
+    for index, item in enumerate(entries, 1):
+        state = tr('Draft') if item['status'] == 'draft' else tr('Issued')
+        # Customer name is the primary human-facing label; internal IDs remain
+        # in YAML/JSON. Issued records use the immutable invoice snapshot.
+        try:
+            if item['status'] == 'issued':
+                record = issued_invoice_details(root, item['invoice_number'])['invoice']
+                name = record.get('customer_snapshot', {}).get('name', item['customer_id'])
+            else:
+                name = get_customer(root, item['customer_id'])['name']
+        except FirmanderError:
+            name = item['customer_id']
+        customer_label = (name if name == item['customer_id'] else f"{name} ({item['customer_id']})")
+        typer.echo(
+            f"  {index}. [{state}] {item['invoice_number']}  "
+            f"{item['issue_date']}  {customer_label}  "
+            f"{item['total']} {item['currency']}"
+        )
+
+
+def _pick_invoice(root: Path, year: Optional[int], *, interactive: bool) -> str | None:
+    """Choose an existing draft/issued invoice, optionally filtered by year.
+
+    The menu is deliberately read-only. Non-interactive callers receive a
+    searchable list and never consume stdin or open a PDF viewer.
+    """
+    all_rows = list_invoices(root)
+    if not all_rows:
+        typer.echo(tr('No invoices found.'))
+        return None
+    years = sorted({int(row['issue_date'][:4]) for row in all_rows})
+    if year is None:
+        year = date.today().year if date.today().year in years else years[-1]
+        if interactive and len(years) > 1:
+            typer.echo(f"{tr('Available years')}: {', '.join(map(str, years))}")
+            while True:
+                chosen = typer.prompt(tr('Invoice year'), default=str(year)).strip()
+                if chosen in {'?', 'list'}:
+                    typer.echo(f"{tr('Available years')}: {', '.join(map(str, years))}")
+                    continue
+                if chosen.isdigit() and int(chosen) in years:
+                    year = int(chosen)
+                    break
+                typer.echo(f"{tr('Select an available year')}: {', '.join(map(str, years))}", err=True)
+    rows = [row for row in all_rows if int(row['issue_date'][:4]) == year]
+    if not rows:
+        typer.echo(f"{tr('No invoices for year')} {year}.")
+        return None
+    _show_selection_rows(root, rows, year)
+    if not interactive:
+        typer.echo(tr('Use invoice show NUMBER to view a record.'))
+        return None
+    while True:
+        chosen = typer.prompt(tr('Select invoice (number or list index, Enter to cancel)'), default='').strip()
+        if not chosen or chosen.lower() in {'c', 'q', 'cancel'}:
+            return None
+        # Exact numbers win over numerical list positions if ambiguous.
+        matching = [row for row in rows if row['invoice_number'] == chosen]
+        if not matching and chosen.isdigit() and 1 <= int(chosen) <= len(rows):
+            matching = [rows[int(chosen) - 1]]
+        if len(matching) == 1:
+            return matching[0]['invoice_number']
+        typer.echo(tr('Unknown invoice selection; choose a listed number or index.'), err=True)
+
+
 @invoice_app.command("show")
-def invoice_show(ctx: typer.Context, fmt: str = typer.Option("table", "--format")) -> None:
-    output(current_draft(root_from(ctx)), fmt)
+def invoice_show(
+    ctx: typer.Context,
+    number: Optional[str] = typer.Argument(None, help="Issued invoice number; omit to browse available invoices"),
+    fmt: str = typer.Option("table", "--format", help="table|json"),
+    year: Optional[int] = typer.Option(None, "--year", min=2000, max=2999,
+                                     help="Filter the invoice picker by issue year"),
+    open_viewer: Optional[bool] = typer.Option(
+        None, "--open/--no-open", help="Open the stored issued PDF (default: ask in an interactive terminal)"),
+) -> None:
+    """Browse invoices by year, display selected details, optionally open PDF."""
+    if fmt not in ('table', 'json'):
+        raise FirmanderError('CLI_USAGE', '--format must be table or json', 2)
+    if number is not None and year is not None:
+        raise FirmanderError('CLI_USAGE', '--year is only for browsing without an invoice number', 2)
+    root = root_from(ctx)
+    interactive = _invoice_show_interactive()
+    if number is None:
+        if fmt == 'json':
+            entries = list_invoices(root)
+            if year is not None:
+                entries = [row for row in entries if int(row['issue_date'][:4]) == year]
+            output(entries, 'json')
+            return
+        number = _pick_invoice(root, year, interactive=interactive)
+        if number is None:
+            return
+
+    # Draft numbers are provisional. A selected draft is shown without
+    # generating a PDF and without changing its state.
+    rows = list_invoices(root, status='draft')
+    if any(row['invoice_number'] == number for row in rows):
+        draft = current_draft(root)
+        if fmt == 'json':
+            output(draft, 'json')
+            return
+        amounts = inspect_draft(root)['amounts']
+        try:
+            customer_name = get_customer(root, draft['customer_id'])['name']
+        except FirmanderError:
+            customer_name = draft['customer_id']
+        typer.echo(f"{tr('Draft (provisional number)')}: {draft['invoice_number']}")
+        _print_invoice_details(draft, amounts, customer_name)
+        typer.echo(f"\n{tr('Draft PDF preview')}: {root / 'drafts' / 'preview.pdf'}")
+        return
+
+    details = issued_invoice_details(root, number)
+    record = details['invoice']
+    if fmt == 'json':
+        output(details, 'json')
+    else:
+        typer.echo(f"{tr('Issued invoice')}: {record['invoice_number']}")
+        name = record.get('customer_snapshot', {}).get('name', record['customer_id'])
+        _print_invoice_details(record, record['amounts'], name)
+        typer.echo(f"\n{tr('Issued invoice file')}: {details['issued_yaml']}")
+        if details['issued_pdf']:
+            typer.echo(f"PDF: {details['issued_pdf']}")
+        else:
+            typer.echo(tr('PDF is not available for this older issued invoice.'))
+
+    if details['issued_pdf'] and open_viewer is True:
+        _open_pdf_in_system_viewer(Path(details['issued_pdf']))
+    elif details['issued_pdf'] and open_viewer is None and interactive and fmt == 'table':
+        if typer.confirm(tr('Open PDF in default viewer?'), default=False):
+            _open_pdf_in_system_viewer(Path(details['issued_pdf']))
+    elif open_viewer is True and not details['issued_pdf']:
+        typer.echo(f"WARNING [PDF_NOT_AVAILABLE]: {tr('PDF is not available for this older issued invoice.')}", err=True)
 
 
 def _print_invoice_details(invoice: dict[str, Any], amounts: dict[str, Any],
@@ -1725,15 +1936,17 @@ def _print_invoice_issue(result: dict[str, Any], root: Path) -> None:
     typer.echo(f"{tr('Invoice issued locally')} — {invoice['invoice_number']}")
     if result.get('recovered'):
         typer.echo(tr('Previously issued record recovered; no duplicate invoice created.'))
-    typer.echo(f"{tr('Status')}: {tr('Issued locally (YAML only)')}")
+    typer.echo(f"{tr('Status')}: {tr('Issued locally (PDF + YAML)')}")
     _print_invoice_details(invoice, invoice['amounts'], invoice['customer_snapshot']['name'])
     typer.echo('')
+    if result.get('issued_pdf'):
+        typer.echo(f"PDF: {result['issued_pdf']}")
     if result.get('issued_yaml'):
         typer.echo(f"{tr('Issued invoice file')}: {result['issued_yaml']}")
     if result.get('input_yaml'):
         typer.echo(f"{tr('Archived editable input')}: {result['input_yaml']}")
     typer.echo('')
-    typer.echo(tr('Notice: Only local YAML was saved; no PDF, UBL XML or Peppol transmission.'))
+    typer.echo(tr('Notice: Local PDF/YAML only; UBL XML, tax compliance and Peppol transmission are not validated.'))
 
 
 @invoice_app.command("check")
@@ -1747,6 +1960,59 @@ def invoice_check(ctx: typer.Context, fmt: str = typer.Option("table", "--format
         output(checked, 'json')
     else:
         _print_invoice_check(checked, root)
+
+
+def _should_open_pdf_viewer(option: Optional[bool]) -> bool:
+    """Auto-open only in a graphical, interactive Linux desktop session.
+
+    Scripts, pipes, SSH/headless sessions and test runners should create a
+    preview without launching desktop applications. The caller can always
+    override this behaviour with --open/--no-open.
+    """
+    if option is not None:
+        return option
+    return (sys.platform.startswith('linux')
+            and sys.stdin.isatty() and sys.stdout.isatty()
+            and bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')))
+
+
+def _open_pdf_in_system_viewer(path: Path) -> None:
+    """Hand the saved file to the OS default MIME handler, without a shell.
+
+    The viewer is independent of generating the PDF and should never cause a
+    successfully generated preview to fail. Do not wait for the viewer to exit.
+    """
+    if not sys.platform.startswith('linux'):
+        typer.echo('WARNING [PDF_VIEWER_UNAVAILABLE]: automatic viewer opening requires Linux/xdg-open.', err=True)
+        return
+    try:
+        subprocess.Popen(
+            ['xdg-open', str(path.resolve())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        typer.echo(f'WARNING [PDF_VIEWER_UNAVAILABLE]: could not launch xdg-open: {exc}', err=True)
+
+
+@invoice_app.command("preview")
+def invoice_preview(
+    ctx: typer.Context,
+    output_file: Optional[Path] = typer.Option(None, "--output", help="Save draft PDF at PATH"),
+    open_viewer: Optional[bool] = typer.Option(
+        None, "--open/--no-open",
+        help="Open in default PDF app (automatic on interactive Linux desktops; --no-open disables)"),
+) -> None:
+    """Generate a clearly marked PDF preview of the active draft (not issued)."""
+    root = root_from(ctx)
+    path = output_file.expanduser() if output_file is not None else root / 'drafts' / 'preview.pdf'
+    preview_draft_pdf(root, path)
+    typer.echo(f"{tr('Draft PDF preview')}: {path}")
+    typer.echo(tr('Preview only: no invoice issued or delivered.'))
+    if _should_open_pdf_viewer(open_viewer):
+        _open_pdf_in_system_viewer(path)
 
 
 @invoice_app.command("edit")
@@ -1793,7 +2059,7 @@ def invoice_issue(
     yes: bool = typer.Option(False, "--yes", help="Skip interactive confirmation"),
     fmt: str = typer.Option("table", "--format", help="table|json"),
 ) -> None:
-    """Issue a local YAML record. This does not create/send an e-invoice."""
+    """Issue immutable local YAML and a PDF rendering; not an e-invoice."""
     # Invalid output format must never create an issued invoice as a side effect.
     if fmt not in ('table', 'json'):
         raise FirmanderError('CLI_USAGE', '--format must be table or json', 2)
@@ -1801,7 +2067,7 @@ def invoice_issue(
     doc = current_draft(root)
     if not yes and not typer.confirm(
         f"{tr('Finalize invoice locally')} {doc['invoice_number']}? "
-        f"{tr('(YAML only: no PDF, XML or Peppol)')}", default=False
+        f"{tr('(local PDF/YAML; no UBL XML or Peppol)')}", default=False
     ):
         return
     result = issue_draft(root)
@@ -1814,13 +2080,17 @@ def invoice_issue(
 @invoice_app.command("source")
 def invoice_source(
     ctx: typer.Context,
-    number: str = typer.Argument(..., help="Number of an issued invoice"),
+    number: Optional[str] = typer.Argument(None, help="Number of an issued invoice"),
     output_file: Optional[Path] = typer.Option(None, "--output", help="Save editable YAML copy to a new file"),
 ) -> None:
     """Show the original editable input of an issued invoice (or reconstruct old ones)."""
     import yaml
     from firmander.core.storage import write_yaml
 
+    if number is None:
+        typer.echo(ctx.get_help())
+        typer.echo("\n" + tr('Hint: use invoice list to find an invoice number.'))
+        return
     source, archived = issued_invoice_input(root_from(ctx), number)
     if not archived:
         typer.echo(
@@ -1835,6 +2105,34 @@ def invoice_source(
         typer.echo(yaml.safe_dump(source, sort_keys=False, allow_unicode=True), nl=False)
 
 
+def _print_invoice_list(entries: list[dict[str, Any]]) -> None:
+    """Compact financial overview, including the VAT-exclusive amount."""
+    if not entries:
+        typer.echo(tr('No records.'))
+        return
+    columns = [
+        ('status', tr('Status')),
+        ('invoice_number', tr('Invoice number')),
+        ('issue_date', tr('Issue date')),
+        ('customer_id', tr('Customer')),
+        ('net_total', tr('Without VAT')),
+        ('vat_total', tr('VAT')),
+        ('total', tr('Total')),
+        ('currency', tr('Currency')),
+    ]
+    numeric = {'net_total', 'vat_total', 'total'}
+    rows = [[str(entry.get(key, '')) for key, _ in columns] for entry in entries]
+    headings = [title for _, title in columns]
+    widths = [max(len(headings[i]), *(len(row[i]) for row in rows))
+              for i in range(len(columns))]
+    def cell(value: str, i: int) -> str:
+        return value.rjust(widths[i]) if columns[i][0] in numeric else value.ljust(widths[i])
+    typer.echo('  '.join(cell(header, i) for i, header in enumerate(headings)))
+    typer.echo('  '.join('-' * width for width in widths))
+    for row in rows:
+        typer.echo('  '.join(cell(value, i) for i, value in enumerate(row)))
+
+
 @invoice_app.command("list")
 def invoice_list(
     ctx: typer.Context,
@@ -1842,7 +2140,13 @@ def invoice_list(
     status: str = typer.Option("all", "--status", help="all|draft|issued"),
 ) -> None:
     """List active draft first, then issued invoices (newest first)."""
-    output(list_invoices(root_from(ctx), status=status), fmt)
+    if fmt not in ('table', 'json'):
+        raise FirmanderError('CLI_USAGE', '--format must be table or json', 2)
+    entries = list_invoices(root_from(ctx), status=status)
+    if fmt == 'json':
+        output(entries, 'json')
+    else:
+        _print_invoice_list(entries)
 
 def info_data(company: Optional[str] = None, data_dir: Optional[Path] = None) -> dict[str, Any]:
     """Read-only local context; works even if no company can be selected."""

@@ -22,10 +22,10 @@ def test_list_shows_draft_without_issuing(runner, sandbox):
     new_draft(root, invoice_payload())
     result = runner.invoke(app, args("list"))
     assert result.exit_code == 0, result.output
-    assert "status=draft" in result.output
+    assert "Status" in result.output and "draft" in result.output
     assert "FV-2026-0001" in result.output
-    assert "total=24.69" in result.output
-    assert "provisional=True" in result.output
+    assert "24.69" in result.output
+    assert "Without VAT" in result.output
     assert not list((root / "documents" / "issued").glob("*"))
 
 
@@ -83,7 +83,7 @@ def test_show_then_cancel_keeps_draft(runner, sandbox):
     old = new_draft(root, invoice_payload())
     result = runner.invoke(app, args("new"), input="s\nc\n")
     assert result.exit_code == 0, result.output
-    assert "invoice_number: FV-2026-0001" in result.output
+    assert "FV-2026-0001" in result.output
     assert "Existing draft preserved" in result.output
     assert current_draft(root) == old
 
@@ -115,7 +115,7 @@ def test_issue_option_retains_confirmation_and_finalizes_locally(runner, sandbox
     new_draft(root, invoice_payload())
     result = runner.invoke(app, args("new"), input="i\ny\n")
     assert result.exit_code == 0, result.output
-    assert "YAML only: no PDF, XML or Peppol" in result.output
+    assert "local PDF/YAML; no UBL XML or Peppol" in result.output
     assert len(list_invoices(root, "draft")) == 0
     assert len(list_invoices(root, "issued")) == 1
 

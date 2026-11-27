@@ -174,6 +174,18 @@ class InvoicingSettings(StrictModel):
     numbering: Numbering = Field(default_factory=Numbering)
     display_contact: bool = True
     display_registration: bool = True
+    # Default human author shown on the PDF; not the legal supplier identity.
+    issued_by: str | None = Field(default=None, max_length=120)
+
+    @field_validator("issued_by")
+    @classmethod
+    def valid_issued_by(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        clean = value.strip()
+        if any(ord(char) < 32 for char in clean):
+            raise ValueError("Issued-by name must not contain control characters")
+        return clean or None
 
     @field_validator("currency")
     @classmethod

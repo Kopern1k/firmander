@@ -116,7 +116,7 @@ files without contact/registration remain valid (schema version stays `1`).
 The company-wide `invoicing.display_contact` and
 `invoicing.display_registration` flags default to `true`. They declare the intended *future* PDF presentation.
 The invoice module now freezes issuer/customer metadata into a YAML issued
-record, but the PDF/UBL renderer is **not yet implemented**. Customer contact
+record; the PDF renderer is implemented, but UBL XML **is not yet implemented**. Customer contact
 display in a future PDF is still undecided.
 
 ## Lifecycle — `<root>/lifecycle.yaml`
@@ -137,25 +137,23 @@ reminders:
 
 The status is internal application metadata. There is no automatic legal-status change or background reminder. A future jurisdiction-aware compliance module will provide a checked reminder checklist.
 
-## Future invoice documents
+## Issued local invoices (v0.1.0a31)
 
-A **proposal, not an implementation contract**:
+The canonical record, generated PDF, and normalized input now use stable
+issue-year directories:
 
-- One active draft per company/numbering series in MVP; queue items have human-readable filenames and **no final invoice number**.
-- Draft shows the next provisional number; it may be reused if draft is canceled before issue.
-- On issue: validate, lock, allocate final number, freeze all party/price/tax data, produce validated XML, commit immutable bundle.
-- Final filenames contain `invoice_number + issue_date` and can be identified even if folders are lost:
-
-```text
-documents/issued/FV-2027-0003_2027-02-15/
-  FV-2027-0003_2027-02-15.yaml
-  FV-2027-0003_2027-02-15.xml
-  FV-2027-0003_2027-02-15.sha256
+```
+documents/issued/2027/
+  FV-2027-0003.pdf
+  FV-2027-0003.input.yaml
+  sources/FV-2027-0003/
+    issued.yaml
+    manifest.yaml
 ```
 
-No PDF persistence is required. Preview will generate disposable PDF from the same normalized model (issued PDF from final XML).
-
-All issuing rules and legal validation will be implemented and regression-tested *before* any real invoice may be created.
+The canonical YAML is **not** an EN 16931/Peppol UBL invoice yet. Previous
+layouts remain readable, and historical data is not automatically moved.
+See [ISSUED_STORAGE.md](ISSUED_STORAGE.md) for details.
 
 ## VAT flag, BIC/SWIFT and duplicate company protection (v0.1.0a2)
 
@@ -263,40 +261,21 @@ must exist as `customers/odberatel.yaml`; issuer and customer must currently be
 in SK. The company must be active, and its `vat_payer` setting must agree
 with the line VAT values. `invoice new` creates a single provisional draft in
 `drafts/<safe-number>.draft.yaml`. `invoice check` validates and calculates its
-totals without issuing a final document. `invoice issue` confirms a locally
-finalized record at:
+totals without issuing a final document. `invoice issue` confirms a locally finalized invoice and creates the
+immutable canonical record, archived editable input, generated PDF and an
+integrity manifest under `documents/issued/<year>/`.
 
-```
-documents/issued/<safe-number>_<issue-date>/
-    <safe-number>_<issue-date>.yaml
-    <safe-number>_<issue-date>.sha256
-    <safe-number>_<issue-date>.input.yaml
-    <safe-number>_<issue-date>.input.sha256
-```
+The display number may contain `/`, but the safe filename uses `_`.
+The PDF is an unvalidated local rendering, **not a Peppol e-invoice**.
+The canonical YAML stores `issuer_snapshot`, `customer_snapshot`, amounts,
+`delivery: not_sent`, and `artifact_status: local_pdf_no_ubl`.
+The one-manifest SHA-256 checks detect accidental modification, not a
+signature or backup. A crash after the canonical record and before high-water
+state is handled idempotently on the next `invoice issue`.
 
-The display number (for example `2026/0043`) is preserved inside YAML; the
-filesystem name uses `2026_0043` because `/` cannot occur in a filename.
-The `.input.yaml` sidecar is the **user-editable input from the last saved
-invoice draft immediately before issue**. It contains the customer ID, dates,
-EUR currency, invoice lines (including entered quantity, unit price and VAT),
-and optional note. It excludes invoice number/status, issued snapshots and
-calculated totals, and is directly valid for `invoice new --from` after the
-user changes dates/prices/quantities as needed. It has its own SHA-256 file and
-must remain immutable alongside the issued document. This is a convenient
-reusable source, **not** a separate invoice or an official UBL document.
-Formulas typed at the price prompt are not stored: only their validated numeric
-result is present in both the draft and archived input.
-
-Old invoices issued before this feature remain valid without `.input.yaml`;
-`invoice source NUMBER` reconstructs editable values from their issued YAML and
-explicitly indicates that the original source was not archived.
-
-The issued YAML includes `issuer_snapshot`, `customer_snapshot`, totals,
-`delivery: not_sent`, and `artifact_status: local_yaml_only`. The SHA256
-checksum detects accidental modification but is not a signature or backup.
-A crash between writing the issued document and removing the draft is handled
-by an idempotent recovery path. This early phase does **not** produce a
-legally compliant electronic invoice, PDF or tax-declaration evidence.
+Older documents with `<number>_<date>.yaml` plus `.sha256` files are
+recognized and are never automatically relocated. See
+[ISSUED_STORAGE.md](ISSUED_STORAGE.md).
 
 ## Reusable service catalog (v0.1.0a14)
 

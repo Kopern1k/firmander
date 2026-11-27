@@ -88,7 +88,7 @@ def test_legacy_number_then_new_year_format(runner, sandbox):
     assert (root / 'drafts' / '2026_0043.draft.yaml').exists()
     issued = issue_draft(root)
     assert issued['invoice_number'] == '2026/0043'
-    assert issued['notice'].startswith('LOCAL YAML ONLY')
+    assert issued['notice'].startswith('LOCAL PDF/YAML ONLY')
     assert list_issued(root)[0]['invoice_number'] == '2026/0043'
     assert next_number(root, company_doc(root), 2026)[0] == '2026/0044'
     draft = new_draft(root, invoice_payload(day='2027-01-12'))
@@ -160,7 +160,7 @@ def test_issuer_snapshot_is_immutable(runner, sandbox):
     issued_doc = read_yaml(Path(result['issued_yaml']))
     assert issued_doc['issuer_snapshot']['name'] == 'Example s.r.o.'
     assert issued_doc['delivery'] == 'not_sent'
-    assert issued_doc['artifact_status'] == 'local_yaml_only'
+    assert issued_doc['artifact_status'] == 'local_pdf_no_ubl'
     company = read_yaml(root / 'company.yaml')
     company['company']['name'] = 'New name s.r.o.'
     write_yaml(root / 'company.yaml', company)
@@ -233,7 +233,7 @@ def test_invoicing_cli_json(runner, sandbox, tmp_path):
     assert json.loads(checked.output)['amounts']['net_total'] == '24.69'
     issued = runner.invoke(app, ['--company', 'sro', 'invoice', 'issue', '--yes'])
     assert issued.exit_code == 0, issued.output
-    assert 'no PDF, UBL XML or Peppol' in issued.output
+    assert 'UBL XML, tax compliance and Peppol' in issued.output
     listed = runner.invoke(app, ['--company', 'sro', 'invoice', 'list', '--format', 'json'])
     assert len(json.loads(listed.output)) == 1
 
@@ -268,21 +268,20 @@ def test_date_checks():
         InvoiceInput.model_validate(doc)
 
 
-def test_issue_writes_checksum_and_detects_modification(runner, sandbox):
+def test_issue_writes_manifest_and_detects_modification(runner, sandbox):
     root = setup_company(runner, sandbox)
     new_draft(root, invoice_payload())
     result = issue_draft(root)
-    path = Path(result['issued_yaml'])
-    checksum = path.with_suffix('.sha256')
-    assert checksum.is_file()
-    digest, filename = checksum.read_text().split()
-    import hashlib
-    assert digest == hashlib.sha256(path.read_bytes()).hexdigest()
-    assert filename == path.name
-    path.write_text(path.read_text().replace('Customer s.r.o.', 'Modified Customer'))
-    from firmander.core.invoices import ensure_checksum
+    from firmander.core.issued_store import paths_from_record, verify_manifest
+    record = read_yaml(Path(result['issued_yaml']))
+    paths = paths_from_record(root, record)
+    assert paths.manifest.is_file()
+    assert paths.pdf.read_bytes().startswith(b'%PDF')
+    verify_manifest(paths)
+    original = paths.record.read_text()
+    paths.record.write_text(original + '\n# changed')
     with pytest.raises(FirmanderError) as exc:
-        ensure_checksum(path)
+        list_issued(root)
     assert_code(exc, 'DOCUMENT_HASH_MISMATCH')
 
 

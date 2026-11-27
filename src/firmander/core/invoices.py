@@ -16,6 +16,8 @@ from .invoice_models import InvoiceInput, InvoiceDraft, calculate
 from .numbering import (next_number, read_issued, safe_number, series_for_year,
                         numbering_state, _finish_pending_change_locked, recover_pending_numbering)
 from .storage import locked, read_yaml, write_yaml, sync_directory, write_bytes_atomic
+from .issued_store import paths_for, paths_from_record, iter_records, verify_manifest, write_manifest
+from .invoice_pdf import render_invoice_pdf
 
 
 def _parse(model, doc: dict[str, Any]):
@@ -53,62 +55,74 @@ def invoice_input_from_record(record: dict[str, Any]) -> dict[str, Any]:
     return parsed.model_dump(mode="json", exclude_none=True)
 
 
-def _issued_input_path(final_path: Path) -> Path:
-    return final_path.with_suffix(".input.yaml")
+def _archive_invoice_input(final_path: Path, draft: dict[str, Any], *, new_layout: bool = False,
+                           root: Path | None = None) -> Path:
+    """Archive original editable fields without changing the issued record.
 
-
-def _archive_invoice_input(final_path: Path, draft: dict[str, Any]) -> Path:
-    """Persist original editable fields; crash-safe and idempotent under lock.
-
-    If the process stopped after writing the issued YAML, the remaining draft
-    lets a subsequent `invoice issue` complete the archive without rewriting
-    the issued invoice. Never overwrite an archived source.
+    Older records keep their legacy sidecar and checksum. New records have one
+    public <number>.input.yaml whose integrity is tracked in manifest.yaml.
     """
-    path = _issued_input_path(final_path)
+    path = (paths_from_record(root, draft).input if new_layout and root is not None
+            else final_path.with_suffix('.input.yaml'))
     source = invoice_input_from_record(draft)
     if path.exists():
-        ensure_checksum(path)
+        if not new_layout:
+            ensure_checksum(path)
         if read_yaml(path) != source:
-            raise FirmanderError(
-                "INVOICE_INPUT_MISMATCH", f"Archived input differs from original draft: {path}", 4
-            )
+            raise FirmanderError('INVOICE_INPUT_MISMATCH', f'Archived input differs from original draft: {path}', 4)
     else:
+        # A committed manifest always protects the archived input from recreation.
+        if new_layout and paths_from_record(root, draft).manifest.exists():
+            raise FirmanderError('DOCUMENT_HASH_MISMATCH', f'Missing archived input: {path}', 4)
         write_yaml(path, source, create_only=True)
+    if not new_layout:
         ensure_checksum(path)
     return path
 
 
 def issued_invoice_input(root: Path, invoice_number: str) -> tuple[dict[str, Any], bool]:
-    """Return editable input for an issued invoice, without changing its archive.
-
-    Older issued invoices (pre-input-archive) can be reconstructed from the
-    immutable final record. The boolean indicates whether a source sidecar
-    actually existed; reconstruction must not be presented as an original.
-    """
-    matches = [doc for doc in read_issued(root) if doc["invoice_number"] == invoice_number]
+    """Read archived input without mutating past records; old invoices supported."""
+    matches = [(path, doc, is_new) for path, doc, is_new in iter_records(root)
+               if doc.get('status') == 'issued' and doc.get('invoice_number') == invoice_number]
     if not matches:
-        raise FirmanderError("INVOICE_NOT_FOUND", f"No issued invoice: {invoice_number}", 4)
-    if len(matches) != 1:
-        raise FirmanderError("NUMBER_COLLISION", f"Duplicate issued invoice number: {invoice_number}", 4)
-    record = matches[0]
+        raise FirmanderError('INVOICE_NOT_FOUND', f'No issued invoice: {invoice_number}', 4)
+    if len(matches) > 1:
+        raise FirmanderError('NUMBER_COLLISION', f'Duplicate issued invoice: {invoice_number}', 4)
+    final_path, record, new_layout = matches[0]
     source = invoice_input_from_record(record)
-    basename = f"{safe_number(invoice_number)}_{record['issue_date']}"
-    path = root / "documents" / "issued" / basename / f"{basename}.yaml"
-    if not path.is_file():
-        raise FirmanderError("ISSUED_DOCUMENT_INVALID", f"Issued invoice path not found: {path}", 4)
-    source_path = _issued_input_path(path)
+    source_path = (paths_from_record(root, record).input if new_layout
+                   else final_path.with_suffix('.input.yaml'))
     if not source_path.is_file():
+        if new_layout:
+            raise FirmanderError('DOCUMENT_HASH_MISMATCH', f'Missing archived input: {source_path}', 4)
         return source, False
-    checksum = source_path.with_suffix(".sha256")
-    if not checksum.is_file():
-        raise FirmanderError("DOCUMENT_HASH_MISMATCH", f"Missing source checksum: {checksum}", 4)
-    digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
-    if checksum.read_bytes() != f"{digest}  {source_path.name}\n".encode("ascii"):
-        raise FirmanderError("DOCUMENT_HASH_MISMATCH", f"Archived source changed: {source_path}", 4)
+    if new_layout:
+        verify_manifest(paths_from_record(root, record))
+    else:
+        checksum = source_path.with_suffix('.sha256')
+        if not checksum.is_file():
+            raise FirmanderError('DOCUMENT_HASH_MISMATCH', f'Missing source checksum: {checksum}', 4)
+        ensure_checksum(source_path)
     archived = read_yaml(source_path)
     if archived != source:
-        raise FirmanderError("INVOICE_INPUT_MISMATCH", f"Input source no longer matches issued invoice: {source_path}", 4)
+        raise FirmanderError('INVOICE_INPUT_MISMATCH', f'Input differs from issued record: {source_path}', 4)
     return archived, True
+
+
+def preview_draft_pdf(root: Path, output_path: Path) -> Path:
+    """Regenerable draft-only PDF: never counts as an issued document."""
+    draft = current_draft(root)
+    model = _parse(InvoiceDraft, draft)
+    company, customer = _validate_business(root, model)
+    settings = company.get('invoicing', {})
+    snapshot = {**draft, 'issuer_snapshot': company['company'], 'customer_snapshot': customer,
+                'amounts': calculate(model)}
+    data = render_invoice_pdf(snapshot, draft=True,
+        display_contact=settings.get('display_contact', True),
+        display_registration=settings.get('display_registration', True))
+    write_bytes_atomic(output_path, data)
+    return output_path
+
 
 def _lock(root: Path) -> Path:
     return root / ".firmander" / "lock"
@@ -152,6 +166,12 @@ def _validate_business(root: Path, invoice: InvoiceInput) -> tuple[dict, dict]:
 
 
 def new_draft(root: Path, doc: dict[str, Any]) -> dict[str, Any]:
+    # Insert a company default only if the source did not specify an author.
+    # An explicit null means that the author should not be printed.
+    if 'issued_by' not in doc:
+        default_author = (company_doc(root).get('invoicing') or {}).get('issued_by')
+        if default_author:
+            doc = {**doc, 'issued_by': default_author}
     inp = _parse(InvoiceInput, doc)
     with locked(_lock(root)):
         _finish_pending_change_locked(root)
@@ -217,40 +237,59 @@ def issue_draft(root: Path) -> dict[str, Any]:
         model = _parse(InvoiceDraft, draft)
         company, customer = _validate_business(root, model)
         fmt, first, reset = series_for_year(company, model.year)
-        # Idempotent crash recovery: an issued document may have been saved
-        # before issued.yaml or draft cleanup completed. Never issue twice.
-        for issued in read_issued(root):
-            if issued["invoice_number"] == model.invoice_number:
-                essentials = set(InvoiceInput.model_fields) | {"sequence", "year", "number_format"}
-                if (any(issued.get(key) != draft.get(key) for key in essentials)
-                        or issued.get("numbering_series") != {"first_number": first, "reset": reset}
-                        or issued.get("artifact_status") != "local_yaml_only"
-                        or not all(key in issued for key in ("amounts", "issuer_snapshot", "customer_snapshot"))):
-                    raise FirmanderError("NUMBER_COLLISION", "Issued number belongs to a different invoice", 4)
-                basename = f"{safe_number(model.invoice_number)}_{model.issue_date}"
-                final_path = root / "documents" / "issued" / basename / f"{basename}.yaml"
-                if not final_path.is_file() or read_yaml(final_path) != issued:
-                    raise FirmanderError("NUMBER_COLLISION", "Issued record path or content does not match expected location", 4)
+        # Idempotent recovery after a crash between writing the canonical record,
+        # PDF/manifest, the high-water mark and draft removal.
+        for final_path, issued, new_layout in iter_records(root):
+            if issued.get('invoice_number') != model.invoice_number or issued.get('status') != 'issued':
+                continue
+            essentials = set(InvoiceInput.model_fields) | {'sequence', 'year', 'number_format'}
+            if (any(issued.get(key) != draft.get(key) for key in essentials)
+                    or issued.get('numbering_series') != {'first_number': first, 'reset': reset}
+                    or issued.get('artifact_status') not in ('local_yaml_only', 'local_pdf_no_ubl')
+                    or not all(key in issued for key in ('amounts', 'issuer_snapshot', 'customer_snapshot'))):
+                raise FirmanderError('NUMBER_COLLISION', 'Issued number belongs to a different invoice', 4)
+            if read_yaml(final_path) != issued:
+                raise FirmanderError('NUMBER_COLLISION', 'Issued record changed during recovery', 4)
+            if new_layout:
+                paths = paths_from_record(root, issued)
+                if paths.manifest.exists():
+                    verify_manifest(paths)
+                else:
+                    _archive_invoice_input(final_path, draft, new_layout=True, root=root)
+                    if not paths.pdf.exists():
+                        settings = company.get('invoicing', {})
+                        pdf = render_invoice_pdf(issued,
+                            display_contact=settings.get('display_contact', True),
+                            display_registration=settings.get('display_registration', True))
+                        write_bytes_atomic(paths.pdf, pdf, create_only=True)
+                    write_manifest(paths)
+                source_path = paths.input
+                pdf_path = paths.pdf
+            else:
                 ensure_checksum(final_path)
-                _archive_invoice_input(final_path, draft)
-                state_path = root / "numbering" / "issued.yaml"
-                state = numbering_state(root)
-                state["years"][str(model.year)] = {
-                    "format": model.number_format,
-                    "last_issued": max(model.sequence, state["years"].get(str(model.year), {}).get("last_issued", 0)),
-                    "first_number": series_for_year(company, model.year)[1],
-                    "reset": series_for_year(company, model.year)[2],
-                }
-                write_yaml(state_path, state)
-                stale = _draft_path(root)
-                assert stale is not None
-                stale.unlink()
-                sync_directory(stale.parent)
-                return {"invoice_number": model.invoice_number, "recovered": True,
-                        "issued_yaml": str(final_path),
-                        "input_yaml": str(_issued_input_path(final_path)),
-                        "amounts": issued["amounts"],
-                        "notice": "Previously issued local YAML found; no duplicate created."}
+                source_path = _archive_invoice_input(final_path, draft)
+                pdf_path = None
+            state_path = root / 'numbering' / 'issued.yaml'
+            state = numbering_state(root)
+            state['years'][str(model.year)] = {
+                'format': model.number_format,
+                'last_issued': max(model.sequence, state['years'].get(str(model.year), {}).get('last_issued', 0)),
+                'first_number': first,
+                'reset': reset,
+            }
+            write_yaml(state_path, state)
+            stale = _draft_path(root)
+            assert stale is not None
+            stale.unlink()
+            preview = root / 'drafts' / 'preview.pdf'
+            preview.unlink(missing_ok=True)
+            sync_directory(stale.parent)
+            result = {'invoice_number': model.invoice_number, 'recovered': True,
+                      'issued_yaml': str(final_path), 'input_yaml': str(source_path),
+                      'amounts': issued['amounts'], 'notice': 'Previously issued local record recovered.'}
+            if pdf_path is not None:
+                result['issued_pdf'] = str(pdf_path)
+            return result
         expected, expected_seq, _ = next_number(root, company, model.year)
         if (fmt != model.number_format or model.invoice_number != expected
                 or model.sequence != expected_seq):
@@ -265,47 +304,52 @@ def issue_draft(root: Path) -> dict[str, Any]:
         if identity["tax"]["vat_payer"] and not identity["identifiers"].get("vat_id"):
             raise FirmanderError("INVOICE_PARTY_INCOMPLETE", "VAT payer has no VAT ID", 3)
         amount = calculate(model)
-        final = {**draft, "status": "issued", "issuer_snapshot": identity,
-                 "customer_snapshot": customer, "amounts": amount,
-                 "delivery": "not_sent", "artifact_status": "local_yaml_only",
-                 "numbering_series": {"first_number": first, "reset": reset}}
-        basename = f"{safe_number(model.invoice_number)}_{model.issue_date}"
-        folder = root / "documents" / "issued" / basename
-        if folder.exists():
-            if folder.is_dir() and not any(folder.iterdir()):
-                # Recovery for an interrupted mkdir before YAML was created.
-                folder.rmdir()
-            else:
-                raise FirmanderError("NUMBER_COLLISION", f"Issued document folder already exists: {folder}", 4)
-        folder.mkdir(mode=0o700, parents=True)
-        path = folder / f"{basename}.yaml"
-        write_yaml(path, final, create_only=True)
-        ensure_checksum(path)
-        source_path = _archive_invoice_input(path, draft)
-        # A crash before this point leaves an issued record that next_number() scans.
-        # Store high-water state after the durable issued document exists.
-        state_path = root / "numbering" / "issued.yaml"
+        final = {**draft, 'status': 'issued', 'issuer_snapshot': identity,
+                 'customer_snapshot': customer, 'amounts': amount,
+                 'delivery': 'not_sent', 'artifact_status': 'local_pdf_no_ubl',
+                 'numbering_series': {'first_number': first, 'reset': reset}}
+        paths = paths_for(root, model.invoice_number, model.issue_date)
+        if paths.record.exists() or paths.manifest.exists() or paths.input.exists() or paths.pdf.exists():
+            raise FirmanderError('NUMBER_COLLISION', f'Issued invoice files already exist: {paths.record}', 4)
+        settings = company.get('invoicing', {})
+        # Render *before* committing the issued record: missing PDF library/font
+        # must never create an issued invoice without its expected PDF.
+        pdf = render_invoice_pdf(final,
+            display_contact=settings.get('display_contact', True),
+            display_registration=settings.get('display_registration', True))
+        # Canonical record MUST be the first durable write; recovery scans it.
+        write_yaml(paths.record, final, create_only=True)
+        _archive_invoice_input(paths.record, draft, new_layout=True, root=root)
+        write_bytes_atomic(paths.pdf, pdf, create_only=True)
+        write_manifest(paths)
+        # High-water state after the canonical issued YAML and manifest.
+        state_path = root / 'numbering' / 'issued.yaml'
         state = numbering_state(root)
-        state["years"][str(model.year)] = {"format": model.number_format,
-                                            "last_issued": model.sequence,
-                                            "first_number": first,
-                                            "reset": reset}
+        state['years'][str(model.year)] = {'format': model.number_format,
+                                           'last_issued': model.sequence,
+                                           'first_number': first,
+                                           'reset': reset}
         write_yaml(state_path, state)
         existing_path = _draft_path(root)
         assert existing_path is not None
         existing_path.unlink()
+        (root / 'drafts' / 'preview.pdf').unlink(missing_ok=True)
         sync_directory(existing_path.parent)
-        return {"invoice_number": model.invoice_number, "issued_yaml": str(path),
-                "input_yaml": str(source_path),
-                "amounts": amount, "notice": "LOCAL YAML ONLY — no PDF, UBL XML or Peppol transmission"}
+        return {'invoice_number': model.invoice_number, 'issued_yaml': str(paths.record),
+                'input_yaml': str(paths.input), 'issued_pdf': str(paths.pdf),
+                'amounts': amount,
+                'notice': 'LOCAL PDF/YAML ONLY — no UBL XML or Peppol transmission'}
+
 
 
 def list_issued(root: Path) -> list[dict[str, Any]]:
     entries = read_issued(root)
     return [
         {"invoice_number": doc["invoice_number"], "issue_date": doc["issue_date"],
-         "customer_id": doc["customer_id"], "total": doc["amounts"]["total"],
-         "currency": doc["currency"]}
+         "customer_id": doc["customer_id"],
+         "net_total": doc["amounts"]["net_total"],
+         "vat_total": doc["amounts"]["vat_total"],
+         "total": doc["amounts"]["total"], "currency": doc["currency"]}
         for doc in sorted(entries, key=lambda d: (d["year"], d["sequence"]))
     ]
 
@@ -329,6 +373,8 @@ def list_invoices(root: Path, status: str = "all") -> list[dict[str, Any]]:
                 "invoice_number": draft["invoice_number"],
                 "issue_date": draft["issue_date"],
                 "customer_id": draft["customer_id"],
+                "net_total": amounts["net_total"],
+                "vat_total": amounts["vat_total"],
                 "total": amounts["total"],
                 "currency": draft["currency"],
                 "provisional": True,
@@ -337,3 +383,31 @@ def list_invoices(root: Path, status: str = "all") -> list[dict[str, Any]]:
         result.extend({"status": "issued", **row, "provisional": False}
                       for row in reversed(list_issued(root)))
     return result
+
+
+def issued_invoice_details(root: Path, number: str) -> dict[str, Any]:
+    """Return a verified issued record with paths, regardless of archive layout.
+
+    Reading through iter_records validates the integrity of the new manifest (and
+    legacy SHA-256 files where present). This function never modifies archives.
+    """
+    matches = [
+        (path, doc, modern)
+        for path, doc, modern in iter_records(root)
+        if doc.get('status') == 'issued' and doc.get('invoice_number') == number
+    ]
+    if not matches:
+        raise FirmanderError('INVOICE_NOT_FOUND', f'No issued invoice: {number}', 4)
+    if len(matches) > 1:
+        raise FirmanderError('NUMBER_COLLISION', f'Duplicate issued invoice: {number}', 4)
+    path, record, modern = matches[0]
+    if modern:
+        pdf_path = paths_from_record(root, record).pdf
+    else:
+        # PDF wasn't created for invoices in pre-PDF Firmander releases.
+        pdf_path = path.with_suffix('.pdf')
+    return {
+        'invoice': record,
+        'issued_yaml': str(path),
+        'issued_pdf': str(pdf_path) if pdf_path.is_file() else None,
+    }

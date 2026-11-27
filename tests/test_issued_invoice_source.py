@@ -66,9 +66,9 @@ def test_issued_invoice_archives_final_edited_draft_and_does_not_count_input_as_
     result = issue_draft(root)
     final_path = Path(result['issued_yaml'])
     input_path = Path(result['input_yaml'])
-    assert input_path.name == f'{final_path.stem}.input.yaml'
-    assert input_path.with_suffix('.sha256').is_file()
-    assert input_path.parent == final_path.parent
+    assert input_path.name == 'FV-2026-0001.input.yaml'
+    assert final_path.with_name('manifest.yaml').is_file()
+    assert input_path.parent == root / 'documents' / 'issued' / '2026'
     assert read_yaml(input_path) == invoice_input_from_record(changed)
     assert read_yaml(input_path)['items'][0]['quantity'] == '40'
     assert 'status' not in read_yaml(input_path)
@@ -120,8 +120,17 @@ def test_source_from_legacy_issued_invoice_is_reconstructed_without_archive(runn
     root = prepared_company(runner, sandbox)
     new_draft(root, payload())
     issued = issue_draft(root)
-    Path(issued['input_yaml']).unlink()
-    Path(issued['input_yaml']).with_suffix('.sha256').unlink()
+    from firmander.core.invoices import ensure_checksum
+    from shutil import rmtree
+    final_record = read_yaml(Path(issued['issued_yaml']))
+    original_dir = Path(issued['issued_yaml']).parents[3]
+    # Recreate a genuine pre-a24 legacy issued record; older files have no input.
+    basename = 'FV-2026-0001_2026-11-27'
+    old_path = root / 'documents' / 'issued' / basename / f'{basename}.yaml'
+    write_yaml(old_path, final_record, create_only=True)
+    ensure_checksum(old_path)
+    year_dir = root / 'documents' / 'issued' / '2026'
+    rmtree(year_dir)
     source, archived = issued_invoice_input(root, issued['invoice_number'])
     assert not archived
     assert source['items'][0]['description'] == 'Software development'
@@ -141,21 +150,31 @@ def test_source_detects_tampering_without_changing_issued_record(runner, sandbox
     with pytest.raises(FirmanderError) as exc:
         issued_invoice_input(root, issued['invoice_number'])
     assert exc.value.code == 'DOCUMENT_HASH_MISMATCH'
-    assert len(list_issued(root)) == 1
+    with pytest.raises(FirmanderError) as tampered:
+        list_issued(root)
+    assert tampered.value.code == 'DOCUMENT_HASH_MISMATCH'
 
 
-def test_crash_recovery_rebuilds_missing_input_when_draft_remains(runner, sandbox):
+def test_crash_recovery_rebuilds_missing_input_when_draft_remains(runner, sandbox, monkeypatch):
     root = prepared_company(runner, sandbox)
     draft = new_draft(root, payload(quantity='9'))
-    issued = issue_draft(root)
-    source_path = Path(issued['input_yaml'])
-    source_path.unlink()
-    source_path.with_suffix('.sha256').unlink()
-    (root / 'numbering' / 'issued.yaml').unlink()
-    write_yaml(root / 'drafts' / f"{draft['invoice_number']}.draft.yaml", draft)
+    from firmander.core import invoices
+    original = invoices._archive_invoice_input
+    once = {'raised': False}
+    def interrupt(path, document, **kwargs):
+        if not once['raised']:
+            once['raised'] = True
+            raise OSError('Interrupted after canonical record write')
+        return original(path, document, **kwargs)
+    monkeypatch.setattr(invoices, '_archive_invoice_input', interrupt)
+    with pytest.raises(OSError):
+        issue_draft(root)
+    assert list((root / 'drafts').glob('*.draft.yaml'))
+    monkeypatch.setattr(invoices, '_archive_invoice_input', original)
     recovered = issue_draft(root)
     assert recovered['recovered']
-    assert source_path.exists()
-    assert issued_invoice_input(root, issued['invoice_number'])[1]
+    assert Path(recovered['input_yaml']).exists()
+    assert Path(recovered['issued_pdf']).exists()
+    assert issued_invoice_input(root, recovered['invoice_number'])[1]
     assert not list((root / 'drafts').glob('*.draft.yaml'))
     assert len(list_issued(root)) == 1

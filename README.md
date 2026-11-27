@@ -4,7 +4,39 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a30 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
+> **Status: v0.1.0a38 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoices with a PDF rendering and immutable YAML, with Decimal-based calculation and configurable numbering. **This is not yet a compliant electronic invoice engine**: UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not treat the generated PDF as proof of Peppol validation.
+
+## PDF invoice preview (v0.1.0a38)
+
+The VAT recap uses compact, right-aligned columns (about 106 mm for normal sums) with approximately half the former empty column spacing. Wider monetary figures expand the relevant column automatically; the item table stays unchanged. The amount to pay uses a subtle 0.45 pt border around only the amount and a normal-case “Celkom k úhrade” label.
+
+
+`firmander invoice preview` creates a disposable A4 PDF. The layout uses an
+item table with numeric headings aligned with numeric values, the issuer/recipient details, country-localized dates and names, bank-transfer payment details, and an emphasized
+**Celkom k úhrade** label and a light 0.45 pt border around only the payable amount, about one VAT-row high, following the familiar Slovak invoice style.
+
+The **issuer snapshot** controls how VAT is displayed:
+
+- `company.tax.vat_payer: true`: show a VAT breakdown by rate, with columns
+  *Sadzba DPH / Základ dane / Výška DPH / Vrátane DPH*. The payment box shows
+  the gross total.
+- `company.tax.vat_payer: false`: show item prices and **Cena celkom**, omit
+  VAT rates and VAT breakdown entirely, and state *Dodávateľ nie je platiteľom
+  DPH.* The payment box shows the payable amount without adding VAT.
+
+`firmander invoice preview` opens the generated PDF in the system-default PDF viewer
+on an interactive Linux desktop (using `xdg-open`, respecting MIME settings).
+Use `firmander invoice preview --no-open` to only write the PDF or
+`firmander invoice preview --open` to explicitly request the default viewer.
+Scripts, piped commands and headless sessions do not open an app by default;
+missing `xdg-open` yields a warning, not an error that discards the PDF.
+
+The PDF keeps ISO dates in stored YAML and presents date labels in the company country's format. For Slovak bank transfers, a valid derived or explicit variable symbol is shown; otherwise the invoice number is used as a payment reference.
+
+An entrepreneur's legal form does **not** itself decide VAT status: a sole
+trader may also register for VAT. A recorded 0% rate is not used to infer
+non-VAT status. This initial renderer still does **not** validate tax-regime
+classification or ensure all legally required information is present.
 
 ## Invoice core — first implementation (v0.1.0a11)
 
@@ -76,26 +108,27 @@ firmander --company moja-sro invoice numbering --year 2026
 firmander --company moja-sro invoice new --from examples/invoice.yaml
 firmander --company moja-sro invoice check                 # readable local validation and totals
 firmander --company moja-sro invoice check --format json   # pretty JSON for scripts
+firmander --company moja-sro invoice preview               # drafts/preview.pdf (not issued)
 firmander --company moja-sro invoice show
 firmander --company moja-sro invoice edit             # uses $EDITOR
 firmander --company moja-sro invoice edit --from examples/invoice.yaml
 firmander --company moja-sro invoice cancel           # release provisional number
-firmander --company moja-sro invoice issue             # confirmation, readable local YAML summary
+firmander --company moja-sro invoice issue             # confirmation, creates local PDF + YAML
 firmander --company moja-sro invoice issue --yes --format json # structured result for scripts
 firmander --company moja-sro invoice list             # draft + issued (draft first)
 firmander --company moja-sro invoice list --status draft   # only active draft
 firmander --company moja-sro invoice list --status issued  # only issued
 ```
 
-### Checking and issuing invoices (v0.1.0a30)
+### Checking and issuing invoices (v0.1.0a31)
 
 `firmander invoice check` presents the active draft in a readable, localized
 report (customer, dates, items, VAT breakdown and totals). This is **only** a
 local input/arithmetic check, not legal/VAT-regime or Peppol validation.
 
 `firmander invoice issue` similarly shows a readable issued-record summary,
-including the saved YAML paths and a clear notice that **no PDF, UBL XML or
-Peppol delivery** occurred. Both commands accept `--format json` for a pretty
+including the issued PDF and saved YAML paths, with a clear notice that **no
+UBL XML or Peppol delivery** occurred. Both commands accept `--format json` for a pretty
 printed, machine-readable representation (`invoice issue --yes --format json`
 for non-interactive use). Invalid formats fail **before** any issuance side
 effects. Human reports read the immutable issued customer snapshot, not a
@@ -245,10 +278,11 @@ rates are supplied by the caller and are not legally verified**, and the
 initial module supports only SK domestic customer/issuer, EUR, simple
 nonnegative items, and no discounts/credit notes or advance payments. For
 VAT payers, fill in an actual validated VAT ID; for non-VAT payers use
-`vat_rate: "0"`. The `issue` command saves only a local immutable-style
-YAML snapshot with `*.sha256` integrity sidecar. **No PDF, UBL, SAPI, Peppol,
-archival compliance or customer delivery is performed.** Treat issued records
-as experimental until statutory checks and compliant export are implemented.
+`vat_rate: "0"`. The `issue` command saves an immutable-style canonical YAML snapshot, a generated
+local PDF and one integrity manifest for all archived files. **No UBL, SAPI,
+Peppol, verified archival compliance or customer delivery is performed.** Treat
+issued records as experimental until statutory checks and compliant export are
+implemented.
 
 
 ## CLI compatibility (v0.1.0a12)
@@ -465,7 +499,7 @@ The following are **planned, not present** in v0.1:
 
 1. Invoice drafts with a single active draft per company, provisional human-readable numbering and file-based queue.
 2. Deterministic Decimal computations, VAT rules, validation and issue workflow.
-3. Templates, quotations and disposable PDF previews.
+3. Templates and quotations; PDF preview and local PDF issue are implemented.
 4. Peppol BIS 3.0/UBL XML export and SAPI-SK sandbox adapter.
 5. Received invoices, expense archive, accounting exports and optional OpenClaw e-mail import.
 6. Historical monthly aggregates, VAT monitoring, reminders, additional EU jurisdictions.
@@ -505,8 +539,8 @@ company country in the interactive wizard. This is offline syntax validation,
 not online verification of a legal entity or telephone number.
 
 `invoicing.display_contact` and `invoicing.display_registration` default to
-`true` and are reserved for the future PDF renderer; no PDF invoices are
-produced by this version.
+`true` and control whether these details are shown in the generated PDF.
+The PDF is a local rendering; it is not UBL/Peppol verified.
 
 ### Cancelling interactive prompts
 
@@ -589,11 +623,11 @@ is printed as help with exit status `0`, without an error traceback. A typo
 in a command name remains an error and suggests the corresponding `--help`.
 
 
-### Reuse the input of a locally issued invoice (v0.1.0a24)
+### Reuse the input of a locally issued invoice (v0.1.0a31)
 
-Every newly issued YAML invoice retains a separate `<basename>.input.yaml`
+Every newly issued invoice retains a separate `<number>.input.yaml`
 containing the final saved draft input (customer ID, dates, items, prices, tax
-rates and note) plus a checksum. To prepare another invoice without editing the
+rates and note). A single manifest inside `sources/` tracks its checksum. To prepare another invoice without editing the
 issued record:
 
 ```bash
@@ -650,3 +684,79 @@ to retry, **e** to edit, or **f** to finish. An interrupted item edit leaves
 the original line unchanged. Ctrl+C outside the item editor still cancels
 the overall command. The price prompt supports arrow editing without
 duplicating the prompt label.
+
+
+## Year-based issued invoices + PDF (v0.1.0a31)
+
+New invoices are immediately stored in `documents/issued/<issue-year>/`, with
+one `<safe-number>.pdf` and one `<safe-number>.input.yaml` visible per invoice.
+Canonical issued snapshots and one integrity manifest are under
+`documents/issued/<year>/sources/<safe-number>/`. There are **no symlinks**,
+annual move operations or extra `.sha256` files for newly issued invoices.
+
+```bash
+firmander invoice preview                 # drafts/preview.pdf, unissued watermark
+firmander invoice preview --output /tmp/invoice-preview.pdf
+firmander invoice issue                   # stores PDF, input and canonical source
+```
+
+Existing invoices from v0.1.0a30 or earlier **remain in their original
+folders**, and are still readable; no silent migration occurs. PDF generation
+requires ReportLab and an installed Unicode TTF font. See
+[docs/ISSUED_STORAGE.md](docs/ISSUED_STORAGE.md) for layout, hashes,
+interrupted-write recovery and future UBL/Peppol files.
+
+
+### Country-aware dates and payment information (v0.1.0a33)
+
+The source YAML and issued canonical record continue to store **ISO 8601** dates
+(`2026-11-27`) and **ISO country codes** (`SK`). The Slovak PDF template prints
+Slovak dates as `27.11.2026` and uses readable Slovak country names such as
+`Slovenská republika`. PDF formatting is selected using the **issuer's country**,
+not the host operating system locale. Unsupported countries fall back to ISO dates.
+
+Invoices default to `payment_method: bank_transfer`; the PDF displays
+**Forma úhrady: Bankový prevod**. When the issuer is in Slovakia and a valid
+numeric reference can be derived from the invoice number, the PDF displays
+**Variabilný symbol**. For example `FA-2026-0043` becomes `20260043`. The
+Slovak VS must be 1–10 digits: if the invoice number has more than 10 digits
+or has no digits, Firmander does **not truncate** it and prints its full text
+as the payment reference instead. The user can explicitly set a VS in the input:
+
+```yaml
+payment_method: bank_transfer  # or cash
+variable_symbol: '00001234'   # optional; preserve leading zeros
+```
+
+For cash invoices, payment symbols and bank details are not printed. The
+full invoice number is always shown at the top of the PDF. The optional payment
+fields are part of the archived editable input and immutable issued record.
+The CLI's default interactive invoice form does not yet ask for payment fields;
+use `invoice edit` or a YAML/JSON import if customization is required.
+
+Note: local PDFs remain *not* legally/Peppol certified. The country formatting
+helpers do not add support for invoice taxation in other jurisdictions.
+
+### Person who prepared the invoice (`Vystavil`)
+
+Optional default in `<company-data-dir>/company.yaml`:
+
+```yaml
+invoicing:
+  issued_by: "Ing. Example User"
+```
+
+Override this per invoice in the input YAML (or via `firmander invoice edit`):
+
+```yaml
+issued_by: "Another Person"
+```
+
+The author is included in the draft preview and the issued PDF, and stored
+in the issued invoice's immutable source/snapshot. Older documents without
+this field remain valid. It is **not** a qualified signature, nor a required
+Peppol business term. See `docs/PEPPOL_DATA_GAPS.md` for missing Peppol data.
+
+### Invoice browsing (a40)
+
+`firmander invoice show` lets you choose an invoice by year and number in an interactive terminal. Use `--year YYYY` to filter, `--open` to open the PDF explicitly, or `--no-open` to suppress the PDF prompt. The default `show` only asks whether to open the stored PDF, rather than opening it automatically. `--format json` is non-interactive.

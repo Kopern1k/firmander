@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "firmander"
-version = "0.1.0a30"
+version = "0.1.0a40"
 description = "Local-first, multi-company business document toolkit"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,10 +17,10 @@ classifiers = [
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
 ]
-dependencies = ["typer>=0.15,<1", "PyYAML>=6.0,<7", "pydantic>=2.6,<3"]
+dependencies = ["typer>=0.15,<1", "PyYAML>=6.0,<7", "pydantic>=2.6,<3", "reportlab>=4,<5"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.8", "build>=1.2"]
+dev = ["pytest>=8", "ruff>=0.8", "build>=1.2", "pypdf>=5,<7"]
 
 [project.scripts]
 firmander = "firmander.cli.main:main"

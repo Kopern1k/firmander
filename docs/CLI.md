@@ -51,7 +51,7 @@ Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, 
 
 `--format json` produces a stable schema of ASCII-English field names and values. Machine consumers should not parse localized human-readable output.
 
-**Not available:** `invoice preview`, `peppol sync`, `accounting export`, `stats vat`. `invoice new` and `invoice issue` work for experimental local YAML only, not compliant PDF/UBL eFaktúra. See roadmap in README.
+**Not available:** `peppol sync`, `accounting export`, `stats vat`. `invoice preview` generates a marked draft PDF and `invoice issue` creates a local PDF plus immutable YAML, but neither performs legal/UBL validation or Peppol delivery. See roadmap in README.
 
 If init identifies an active company, interactive mode asks: edit, archive/remove (renames the whole directory to `.del`), or cancel. If init finds a `.del` archive for that alias/path, it asks: attach/restore, create new, or cancel. `--non-interactive` rejects the ambiguity with `COMPANY_ARCHIVED`; use `--new` to create a fresh company while retaining the old `.del`, or `company restore` to recover it. When a previous `.del` exists, removing the fresh company cannot overwrite it without a separate explicit confirmation; scripted replacement requires BOTH `--yes --replace-archive`. This permanently deletes the old `.del` archive. `archived_companies` in global config retains original custom paths; the active `companies` list excludes archived entities. This is not an independent backup.
 
@@ -288,8 +288,8 @@ continues to execute that action rather than showing only a help menu.
 ## Saved invoice input source (v0.1.0a24)
 
 On local `invoice issue`, Firmander now archives the last edited draft's input
-fields next to the issued document, under `<invoice-number>_<date>.input.yaml`,
-with a separate SHA-256 checksum. Only the original `<basename>.yaml` is treated
+fields in `documents/issued/<year>/<safe-number>.input.yaml`; one integrity manifest
+under `sources/<safe-number>/manifest.yaml` covers issued YAML, input and PDF. Only the original `<basename>.yaml` is treated
 as an issued invoice for counting, numbering and `invoice list`.
 
 ```bash
@@ -303,8 +303,7 @@ The export option refuses to overwrite an existing file. Existing historical
 issued records without a source sidecar can be reconstructed as editable YAML
 from their stored fields, with a warning distinguishing reconstruction from an
 original preserved input. The issued invoice and its snapshot remain unchanged.
-`invoice source` never changes the issued archive. The sidecar is immutable;
-edit only an exported copy. PDF and Peppol generation are still absent.
+`invoice source` never changes the issued archive. The archived input is immutable; edit only an exported copy. PDF is now generated; UBL XML and Peppol are still absent.
 
 ## Interactive price entry and save-as-service (v0.1.0a25)
 
@@ -340,6 +339,46 @@ firmander invoice issue --yes --format json  # JSON result without prompt
 
 An issue report contains invoice number, issued customer snapshot, dates,
 invoice lines, VAT breakdown, totals and paths to the original YAML and
-editable input YAML. The issued record is still **YAML only**; PDF, XML and
-Peppol transmission are not implemented. `--format json` returns the core
+editable input YAML. The issued record is still **canonical YAML**, with a local generated PDF beside the input.
+UBL XML and Peppol transmission are not implemented. `--format json` returns the core
 result structure; scripts must not parse the localized human report.
+
+
+### Issued layout and PDF (v0.1.0a31)
+
+```bash
+firmander invoice preview                  # drafts/preview.pdf; does not issue
+firmander invoice preview --output /tmp/preview.pdf
+firmander invoice issue                    # PDF, input YAML, technical source + manifest
+```
+
+See [ISSUED_STORAGE.md](ISSUED_STORAGE.md) for year directories and legacy compatibility.
+
+## Invoice discovery (v0.1.0a40)
+
+`invoice list` displays net, VAT and gross amounts. Use `--format json` to
+retrieve stable `net_total`, `vat_total`, `total` fields for automation.
+
+```bash
+firmander invoice list
+firmander invoice show                        # browse invoice numbers by issue year
+firmander invoice show --year 2026           # browse a particular year
+firmander invoice show 202609                # inspect a known issued invoice
+firmander invoice show 202609 --open         # open its PDF without asking
+firmander invoice show 202609 --no-open      # text only
+firmander invoice show --format json         # list available invoice summaries, no prompting
+firmander invoice show --year 2026 --format json
+firmander invoice source 202609              # original editable input
+```
+
+In an interactive terminal, `invoice show` selects an available year (only
+when multiple years exist), lists invoices for that year and lets the user
+choose by list index or exact invoice number. A draft can also be selected.
+The selection does not change the invoice. A bare `invoice show` from a pipe
+or script prints available invoices without prompting. `--format json` with
+no number emits the invoice list instead. For an issued invoice, PDF opening
+is **opt-in** via a `[y/N]` prompt in an interactive terminal; scripts never
+launch a reader unless `--open` is explicitly supplied. The auto-open
+behavior of `invoice preview` is independent and unchanged.
+
+Future Peppol and tax-regime UX design: `docs/PEPPOL_ONBOARDING_UX.md`.

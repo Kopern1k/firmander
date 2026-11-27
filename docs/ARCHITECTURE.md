@@ -19,7 +19,7 @@ CLI (Typer) --> CompanyRegistry --> company data root
                       |                  +--> customers/<slug>.yaml
                       |                  +--> services/<slug>.yaml (optional catalog)
                       |                  +--> drafts/<number>.draft.yaml
-                      |                  +--> documents/issued/... (local YAML + SHA256)
+                      |                  +--> documents/issued/<year>/ (PDF + input YAML + sources/manifest)
                       |
                  XDG config.yaml
 ```
@@ -70,7 +70,7 @@ Company data is placed under mode-0700 directories, generated YAML files mode 06
 `core/numbering.py` maps a year/sequence to a display number and reconciles
 issued records; `core/invoices.py` owns draft/issue lifecycle under the
 per-company filesystem lock. `cli/main.py` is a thin presentation adapter.
-Issued YAML includes source snapshots and a SHA256 sidecar. No separate
+Issued YAML includes source snapshots and a year-scoped integrity manifest. No separate
 server, database or network request is involved. The alpha invoice path is
 not yet a Peppol/legal export implementation.
 
@@ -97,3 +97,6 @@ entrypoints recover the journal before reading the selected company;
 core functions holding the lock also complete pending changes on entry.
 No issued document or `numbering/issued.yaml` state is modified by a draft
 renumber transaction. Issuing an invoice never silently approves renumbering.
+
+
+See [ISSUED_STORAGE.md](ISSUED_STORAGE.md) for the active year-based layout and backwards-compatible legacy reads.

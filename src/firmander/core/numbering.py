@@ -68,31 +68,24 @@ def numbering_state(root: Path) -> dict[str, Any]:
 
 
 def read_issued(root: Path) -> list[dict[str, Any]]:
-    """Scan immutable YAML files too: recovery after power loss before state update."""
+    """Read both immutable legacy and year-based issued records."""
+    from .issued_store import iter_records
     result = []
-    for path in (root / "documents" / "issued").glob("*/*.yaml"):
-        # Only the document matching its containing directory is an issued
-        # record. Adjacent *.input.yaml files are source snapshots, not invoices.
-        if path.name != f"{path.parent.name}.yaml":
+    numbers = set()
+    for path, doc, _new in iter_records(root):
+        if doc.get("status") != "issued" or doc.get("document_type") != "invoice":
             continue
-        checksum = path.with_suffix(".sha256")
-        if checksum.is_file():
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            expected = f"{digest}  {path.name}\n".encode("ascii")
-            if checksum.read_bytes() != expected:
-                raise FirmanderError("DOCUMENT_HASH_MISMATCH", f"Issued document changed: {path}", 4)
-        doc = read_yaml(path)
-        if doc.get("status") == "issued" and doc.get("document_type") == "invoice":
-            required = ("invoice_number", "sequence", "year", "number_format", "issue_date", "customer_id", "amounts")
-            if (not all(key in doc for key in required)
-                    or not isinstance(doc["sequence"], int)
-                    or isinstance(doc["sequence"], bool)
-                    or not isinstance(doc["year"], int)
-                    or isinstance(doc["year"], bool)
-                    or not isinstance(doc["invoice_number"], str)
-                    or not isinstance(doc["amounts"], dict)):
-                raise FirmanderError("ISSUED_DOCUMENT_INVALID", f"Corrupt issued record: {path}", 4)
-            result.append(doc)
+        required = ("invoice_number", "sequence", "year", "number_format", "issue_date", "customer_id", "amounts")
+        if (not all(key in doc for key in required)
+                or not isinstance(doc["sequence"], int) or isinstance(doc["sequence"], bool)
+                or not isinstance(doc["year"], int) or isinstance(doc["year"], bool)
+                or not isinstance(doc["invoice_number"], str)
+                or not isinstance(doc["amounts"], dict)):
+            raise FirmanderError("ISSUED_DOCUMENT_INVALID", f"Corrupt issued record: {path}", 4)
+        if doc["invoice_number"] in numbers:
+            raise FirmanderError("NUMBER_COLLISION", f"Duplicate issued invoice: {doc['invoice_number']}", 4)
+        numbers.add(doc["invoice_number"])
+        result.append(doc)
     return result
 
 

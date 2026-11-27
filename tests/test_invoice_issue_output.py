@@ -28,15 +28,16 @@ def test_issue_default_is_human_readable_and_files_exist(runner, sandbox):
     assert result.exit_code == 0, result.output
     assert 'Invoice issued locally — FV-2026-0001' in result.output
     assert 'Customer: Customer s.r.o. (partner)' in result.output
-    assert 'Status: Issued locally (YAML only)' in result.output
+    assert 'Status: Issued locally (PDF + YAML)' in result.output
     assert '1. Consulting' in result.output
     assert '2. Design services' in result.output
     assert 'Subtotal without VAT: 3911.50 EUR' in result.output
     assert 'VAT total: 899.65 EUR' in result.output
     assert 'Total with VAT: 4811.15 EUR' in result.output
     assert 'Issued invoice file:' in result.output
+    assert 'PDF:' in result.output
     assert 'Archived editable input:' in result.output
-    assert 'no PDF, UBL XML or Peppol transmission' in result.output
+    assert 'UBL XML, tax compliance and Peppol transmission are not validated' in result.output
     assert 'amounts: {' not in result.output
     assert 'invoice_number:' not in result.output
 
@@ -50,7 +51,7 @@ def test_issue_sk_is_translated(runner, sandbox):
     assert 'Rozpis DPH' in result.output
     assert 'Súbor vystavenej faktúry:' in result.output
     assert 'Archivovaný upraviteľný vstup:' in result.output
-    assert 'Upozornenie: Uložený bol iba lokálny YAML' in result.output
+    assert 'Upozornenie: Uložené lokálne PDF/YAML' in result.output
 
 
 def test_issue_json_is_pretty_and_machine_readable(runner, sandbox):
@@ -101,4 +102,4 @@ def test_issue_recovered_shows_same_issued_paths(runner, sandbox, monkeypatch):
     assert 'Issued invoice file:' in result.output
     assert 'Archived editable input:' in result.output
     assert 'Total with VAT: 4811.15 EUR' in result.output
-    assert len(list((root / 'documents' / 'issued').glob('*/*.yaml'))) == 2
+    assert len(list((root / 'documents' / 'issued').glob('*/sources/*/issued.yaml'))) == 1

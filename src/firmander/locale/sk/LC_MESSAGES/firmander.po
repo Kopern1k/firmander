@@ -780,3 +780,78 @@ msgstr "Upozornenie: Uložený bol iba lokálny YAML; nevzniklo PDF ani UBL XML 
 
 msgid "(YAML only: no PDF, XML or Peppol)"
 msgstr "(iba YAML: bez PDF, XML alebo Peppol)"
+
+msgid "Issued locally (PDF + YAML)"
+msgstr "Vystavená lokálne (PDF + YAML)"
+
+msgid "Notice: Local PDF/YAML only; UBL XML, tax compliance and Peppol transmission are not validated."
+msgstr "Upozornenie: Uložené lokálne PDF/YAML; UBL XML, daňový súlad ani odoslanie cez Peppol neboli overené."
+
+msgid "(local PDF/YAML; no UBL XML or Peppol)"
+msgstr "(lokálne PDF/YAML; bez UBL XML alebo Peppol)"
+
+msgid "Draft PDF preview"
+msgstr "PDF náhľad konceptu"
+
+msgid "Preview only: no invoice issued or delivered."
+msgstr "Iba náhľad: faktúra nebola vystavená ani doručená."
+
+msgid "Issued invoice"
+msgstr "Vystavená faktúra"
+
+msgid "PDF is not available for this older issued invoice."
+msgstr "Pre túto staršiu vystavenú faktúru nie je dostupné PDF."
+
+msgid "Hint: use invoice list to find an invoice number."
+msgstr "Tip: číslo faktúry nájdete príkazom invoice list."
+
+msgid "Invoice number"
+msgstr "Číslo faktúry"
+
+msgid "Without VAT"
+msgstr "Bez DPH"
+
+msgid "VAT"
+msgstr "DPH"
+
+msgid "Total"
+msgstr "Celkom"
+
+msgid "Currency"
+msgstr "Mena"
+
+msgid "Invoices for year"
+msgstr "Faktúry za rok"
+
+msgid "Available years"
+msgstr "Dostupné roky"
+
+msgid "Invoice year"
+msgstr "Rok faktúry"
+
+msgid "Select an available year"
+msgstr "Vyberte dostupný rok"
+
+msgid "No invoices found."
+msgstr "Nenašli sa žiadne faktúry."
+
+msgid "No invoices for year"
+msgstr "Žiadne faktúry za rok"
+
+msgid "Draft"
+msgstr "Koncept"
+
+msgid "Issued"
+msgstr "Vystavená"
+
+msgid "Use invoice show NUMBER to view a record."
+msgstr "Na zobrazenie faktúry použite invoice show ČÍSLO."
+
+msgid "Select invoice (number or list index, Enter to cancel)"
+msgstr "Vyberte faktúru (číslo alebo poradie, Enter = späť)"
+
+msgid "Unknown invoice selection; choose a listed number or index."
+msgstr "Neznámy výber faktúry; zadajte uvedené číslo alebo poradie."
+
+msgid "Open PDF in default viewer?"
+msgstr "Otvoriť PDF v predvolenej aplikácii?"
