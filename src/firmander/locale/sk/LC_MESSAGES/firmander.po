@@ -297,7 +297,7 @@ msgid "Unit"
 msgstr "Jednotka"
 
 msgid "Unit price without VAT (EUR)"
-msgstr "Jednotková cena bez DPH (EUR)"
+msgstr "Jednotková cena bez DPH (EUR; možno zadať =vzorec)"
 
 msgid "VAT rate (%)"
 msgstr "Sadzba DPH (%)"
@@ -590,3 +590,102 @@ msgstr "Existujúci koncept bol zachovaný. Nová faktúra nevznikla."
 
 msgid "Choose s, e, i, r or c."
 msgstr "Vyberte s, e, i, r alebo c."
+
+msgid "Customer (? = list; number, name or ID)"
+msgstr "Zákazník (? = zoznam; číslo, názov alebo ID)"
+
+msgid "Selected customer:"
+msgstr "Vybraný zákazník:"
+
+msgid "Customer selection out of range."
+msgstr "Zadané číslo zákazníka nie je v zozname."
+
+msgid "Ambiguous customer name. Choose an item number:"
+msgstr "Viacerí zákazníci majú tento názov. Zadajte číslo zo zoznamu:"
+
+msgid "Choose an existing customer or create a new one."
+msgstr "Vyberte existujúceho zákazníka alebo vytvorte nového."
+
+msgid "This name maps to an existing ID with a different company name:"
+msgstr "Zadaný názov zodpovedá ID inej existujúcej firmy:"
+
+msgid "Customer name or ID is ambiguous. Choose an item number:"
+msgstr "Názov zákazníka a ID sa môžu zameniť. Vyberte číslo zo zoznamu:"
+
+msgid "Available units (? = list; enter number or unit code):"
+msgstr "Dostupné jednotky (? = zoznam; zadajte číslo alebo kód jednotky):"
+
+msgid "Unit number not found. Choose a number from the list or enter a unit code."
+msgstr "Jednotka s týmto číslom neexistuje. Vyberte číslo zo zoznamu alebo zadajte kód jednotky."
+
+msgid "Unit must start with a letter and use 1–20 letters, digits, dot, underscore or hyphen"
+msgstr "Jednotka musí začínať písmenom a obsahovať 1 až 20 písmen, číslic, bodiek, podčiarkovníkov alebo pomlčiek"
+
+msgid "Unit is not in the list:"
+msgstr "Jednotka nie je v zozname:"
+
+msgid "Add this unit to your company list?"
+msgstr "Pridať túto jednotku do zoznamu firmy?"
+
+msgid "Unit saved to company list:"
+msgstr "Jednotka bola uložená do zoznamu firmy:"
+
+msgid "Unit used only for this item."
+msgstr "Jednotka sa použije iba v tejto položke."
+
+msgid "Calculated unit price:"
+msgstr "Vypočítaná jednotková cena:"
+
+msgid "Result rounded to 4 decimal places (ROUND_HALF_UP)."
+msgstr "Výsledok bol zaokrúhlený na 4 desatinné miesta (ROUND_HALF_UP)."
+
+msgid "Use this calculated price?"
+msgstr "Použiť vypočítanú cenu?"
+
+msgid "Price cannot be empty"
+msgstr "Cena nemôže byť prázdna"
+
+msgid "Invalid price formula"
+msgstr "Neplatný vzorec ceny"
+
+msgid "Price formula is too complex"
+msgstr "Vzorec ceny je príliš zložitý"
+
+msgid "Price formula is too deeply nested"
+msgstr "Vzorec ceny má príliš veľa vnorených zátvoriek"
+
+msgid "Use ordinary decimal numbers in formulas"
+msgstr "Vo vzorci používajte bežné desatinné čísla"
+
+msgid "Only +, -, *, /, percentages and round() are supported"
+msgstr "Podporované sú iba +, -, *, /, percentá a round()"
+
+msgid "Division by zero in price formula"
+msgstr "Delenie nulou vo vzorci ceny"
+
+msgid "Price formula result is too large"
+msgstr "Výsledok vzorca ceny je príliš veľký"
+
+msgid "Use round(expression, decimal_places), where places is 0–4"
+msgstr "Použite round(výraz, počet_miest), kde počet_miest je 0 až 4"
+
+msgid "round() decimal_places must be an integer from 0 to 4"
+msgstr "Počet desatinných miest round() musí byť celé číslo od 0 do 4"
+
+msgid "Unsupported formula element (functions other than round are not allowed)"
+msgstr "Nepodporovaný prvok vzorca (povolená je iba funkcia round)"
+
+msgid "Cannot calculate price formula"
+msgstr "Vzorec ceny sa nedá vypočítať"
+
+msgid "Price formula must contain 1–160 characters"
+msgstr "Vzorec ceny musí obsahovať 1 až 160 znakov"
+
+msgid "Invalid characters in price formula"
+msgstr "Neplatné znaky vo vzorci ceny"
+
+msgid "Percentages must follow a number, e.g. 0.5%"
+msgstr "Percentá musia nasledovať po čísle, napr. 0.5%"
+
+msgid "Unit price must be between 0 and 999999999.9999 EUR"
+msgstr "Jednotková cena musí byť v rozsahu 0 až 999999999.9999 EUR"

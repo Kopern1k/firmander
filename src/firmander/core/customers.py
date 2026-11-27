@@ -15,7 +15,7 @@ from .validation import check_customer, validate_id
 def normalize_customer_id(value: str) -> str:
     """Normalize typed IDs without silently removing meaningful punctuation.
 
-    `Airvolute SK` -> `airvolute_sk`; invalid input is rejected before any
+    `Company SK` -> `company_sk`; invalid input is rejected before any
     other invoice questions. Stored IDs are always canonical. Normalization
     does not collapse customers whose names contain punctuation: those require
     an explicit valid ID or the separate name-to-slug helper.

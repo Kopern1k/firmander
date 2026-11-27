@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a20 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
+> **Status: v0.1.0a22 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
 
 ## Invoice core — first implementation (v0.1.0a11)
 
@@ -177,9 +177,10 @@ firmander invoice new
 During invoice entry, type `?` at **Description / service ID** to see the
 catalog, then enter a service ID or list number (or any new description).
 The chosen template fills **unit, unit price and VAT rate**, but each field
-can be changed. Type `?` at the **Unit** prompt to list typical units (`h`,
-`pcs`, `day`, `kg`, `m`, `m2`, `km`, `service`); custom units such as `hr`
-are allowed. The order is **description → unit → quantity → price → VAT**.
+can be changed. Type `?` at the **Unit** prompt to see a numbered list
+(including `h`, `hr`, `pcs`, `ks`, `day`, `kg`, `m`, `m2`, `km`), or enter
+a custom unit code and optionally save it for future use. The order is
+**description → unit → quantity → price → VAT**.
 
 After each item a review displays each line's net amount and the overall
 net, VAT and gross totals, based on the invoice's actual rate-grouped
@@ -478,7 +479,7 @@ all company data untouched.
 
 At `invoice new` and `customer add`, customer IDs typed with uppercase letters
 or spaces are normalized **before** the rest of the form is asked:
-`Airvolute` → `airvolute`; `Airvolute SK` → `airvolute_sk`.
+`Company` → `company`; `Company SK` → `company_sk`.
 The CLI shows the normalized ID and checks for an existing customer immediately.
 Identifiers still must start with an ASCII letter, be 2–64 characters and
 contain only lowercase ASCII letters, digits, `_` and `-` after normalization.
@@ -489,3 +490,51 @@ canonical; the display name (`name`) keeps its original spelling.
 If your terminal still asks `Description:` instead of `Description / service ID`,
 check `firmander --version` and `python -c "import firmander.cli.main; print(firmander.cli.main.__file__)"`.
 You may be launching an old source tree or environment.
+
+### Výber zákazníka pri fakturácii
+
+Pri interaktívnom `firmander invoice new` zadaj `?` pre zoznam.
+Zobrazí sa primárne **obchodné meno**, napríklad `1. Company s.r.o.`.
+Zákazníka možno vybrať číslom, presným obchodným menom alebo interným ID.
+Interné ID (`company_sro`) zostáva v YAML a skriptoch stabilné a
+nepoužíva sa ako obchodné meno na faktúre. Pri duplicitných menách
+sa v ponuke doplní ID na rozlíšenie. Pre zmenu zobrazovaného mena
+uprav zákazníkov záznam cez `firmander customer edit ID`.
+
+
+### Units and calculations in invoice entry (v0.1.0a22)
+
+At the **Unit (? = list)** prompt, type `?` to see a numbered list, then
+enter either an item number or a unit code. The standard list includes `h`,
+`hr`, `pcs`, `ks`, `day`, `kg`, `m`, `m2`, `km`, `service`. A number outside the
+list (for example `160`) is **not** silently accepted as a unit. For a new
+textual unit code (`bal`, `mesiac`), Firmander explains that it is unknown and
+asks whether to save it in `<company-data-dir>/units.yaml`. Declining still
+allows the unit on that invoice line without adding it to the catalog.
+`firmander unit list` lists all choices. Units used in the company's saved
+service templates also appear in the list.
+
+For **Unit price without VAT**, enter either an ordinary number or a simple
+calculation. Both `3000*1.006` and `=3000*1.006` are accepted. Only `+`, `-`,
+`*`, `/`, parentheses, postfix numeric percent (`0.5%`) and
+`round(expression, decimal_places)` are supported. For example:
+
+```text
+=3000*1.006        -> 3018.00 EUR
+=3000*0.5%         -> 15.00 EUR          (0.5% of 3000)
+=3000*(1+0.5%)     -> 3015.00 EUR        (0.5% markup)
+=round(100/3,2)    -> 33.33 EUR
+```
+
+The result is **shown for confirmation** before being accepted; a rejected
+result prompts for a new price. Arithmetic is evaluated in decimal, with no
+Python `eval`, imports, attributes, arbitrary functions or exponentiation.
+If the final number has more than four fractional places, Firmander reports
+and rounds it to four (ROUND_HALF_UP). The invoice YAML stores **only the
+calculated numeric price**, never a formula. YAML/JSON imports must already
+contain a numeric price string. This calculator is a convenience for entering
+amounts; it does not establish VAT or tax treatment.
+
+Company-specific units are **not automatically valid UBL/Peppol unit codes**;
+UBL export will require a separate, verified mapping to a supported unit-code
+standard before such an invoice can be transmitted.

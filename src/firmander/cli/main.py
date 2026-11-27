@@ -36,6 +36,8 @@ from firmander.core.invoices import (
     issue_draft, list_issued, list_invoices,
 )
 from firmander.core.invoice_models import InvoiceInput, InvoiceLine, calculate, decimal_text
+from firmander.core.price_expression import price_from_input
+from firmander.core.units import list_units, add_unit, validate_unit_code
 from firmander.core.numbering import (
     next_number, configure_numbering, ensure_numbering_compatible,
     read_issued, render_number, series_for_year, validate_number_format,
@@ -71,6 +73,7 @@ customer_app = typer.Typer(no_args_is_help=True, help="Manage customers")
 config_app = typer.Typer(no_args_is_help=True, help="Show global configuration")
 invoice_app = typer.Typer(no_args_is_help=True, help="Invoice drafts and local records")
 service_app = typer.Typer(no_args_is_help=True, help="Reusable invoice line templates")
+unit_app = typer.Typer(no_args_is_help=True, help="Company-local invoice units")
 numbering_app = typer.Typer(no_args_is_help=False, help="Inspect or configure invoice number series")
 app.add_typer(company_app, name="company")
 app.add_typer(customer_app, name="customer")
@@ -78,6 +81,7 @@ app.add_typer(config_app, name="config")
 app.add_typer(invoice_app, name="invoice")
 invoice_app.add_typer(numbering_app, name="numbering")
 app.add_typer(service_app, name="service")
+app.add_typer(unit_app, name="unit")
 
 
 @app.callback(invoke_without_command=True)
@@ -89,7 +93,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a20")
+        typer.echo("Firmander 0.1.0a22")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -840,38 +844,121 @@ def last_day_previous_month(day: date) -> date:
 
 
 def _invoice_customer(root: Path) -> str:
-    """Check the customer BEFORE gathering invoice items, offering creation."""
+    """Select a customer by legal name or menu number; persist only their stable ID.
+
+    Users should not have to see two unlabeled near-identical names or remember an ID.
+    Numeric menu choices, full legal names (case-insensitive), and legacy IDs
+    are all supported. Ambiguous names require an explicit menu selection.
+    """
     customers = list_customers(root)
     if not customers:
         typer.echo(tr("No customers registered yet. You can create one now."))
-    typer.echo(tr("Customer IDs: uppercase becomes lowercase, spaces become '_' (2–64 characters)."))
+
+    def select_customer(customer: dict[str, Any]) -> str:
+        # Verify that the source document can actually be read and validated.
+        get_customer(root, customer["id"])
+        typer.echo(f"{tr('Selected customer:')} {customer['name']}")
+        return customer["id"]
+
+    def show_customers(rows: list[dict[str, Any]], *, show_ids: bool = False) -> None:
+        # Show the business name, never two unlabeled near-identical strings.
+        # Include the technical ID only when names are duplicated or when
+        # the user explicitly needs to disambiguate them.
+        counts: dict[str, int] = {}
+        for customer in customers:
+            key = customer["name"].strip().casefold()
+            counts[key] = counts.get(key, 0) + 1
+        for customer in rows:
+            index = customers.index(customer) + 1
+            duplicate = counts[customer["name"].strip().casefold()] > 1
+            suffix = f" (ID: {customer['id']})" if duplicate or show_ids else ""
+            typer.echo(f"  {index}. {customer['name']}{suffix}")
+
     while True:
-        typed_id = typer.prompt(tr("Customer ID (? = list)"))
-        if typed_id.strip() == "?":
-            if not customers:
-                typer.echo(tr("No customers registered."))
+        entered = typer.prompt(tr("Customer (? = list; number, name or ID)")).strip()
+        if entered == "?":
+            if customers:
+                show_customers(customers)
             else:
-                for customer in customers:
-                    typer.echo(f"  {customer['id']}  {customer['name']}")
+                typer.echo(tr("No customers registered."))
             continue
+
+        if entered.isdecimal():
+            selected_index = int(entered)
+            if 1 <= selected_index <= len(customers):
+                return select_customer(customers[selected_index - 1])
+            typer.echo(tr("Customer selection out of range."), err=True)
+            continue
+
+        matching_names = [
+            customer for customer in customers
+            if customer["name"].strip().casefold() == entered.casefold()
+        ]
+        if len(matching_names) == 1:
+            # A name may be identical to another customer's ID. Do not guess
+            # which business the user means when creating a financial record.
+            try:
+                possible_id = normalize_customer_id(entered)
+            except FirmanderError:
+                possible_id = None
+            conflicting_ids = [
+                customer for customer in customers
+                if customer["id"] == possible_id and customer != matching_names[0]
+            ]
+            if conflicting_ids:
+                typer.echo(tr("Customer name or ID is ambiguous. Choose an item number:"),
+                           err=True)
+                show_customers([matching_names[0], *conflicting_ids], show_ids=True)
+                continue
+            return select_customer(matching_names[0])
+        if len(matching_names) > 1:
+            typer.echo(tr("Ambiguous customer name. Choose an item number:"), err=True)
+            show_customers(matching_names, show_ids=True)
+            continue
+
+        # Legacy IDs remain accepted, including case/whitespace normalization.
+        # The normalized ID is not shown when the customer is already found.
+        entered_as_name = None
         try:
-            customer_id = normalize_customer_id(typed_id)
+            customer_id = normalize_customer_id(entered)
         except FirmanderError as exc:
-            typer.echo(f"ERROR [{exc.code}]: {localized_error(exc)}", err=True)
-            typer.echo(tr("Please try again."), err=True)
-            continue
-        if customer_id != typed_id:
-            typer.echo(tr("Customer ID normalized to:") + f" {customer_id}")
-        if any(row['id'] == customer_id for row in customers):
-            # Also validate that the file is accessible and correctly formed.
-            get_customer(root, customer_id)
-            return customer_id
-        typer.echo(tr("Customer does not exist:") + f" {customer_id}")
+            # A legal name such as 'Company s.r.o.' is not a valid technical ID.
+            # Accept it as a name when creating a customer; unsafe path-like
+            # inputs must never become names or filenames implicitly.
+            looks_like_name = (bool(entered) and
+                               (any(c in entered for c in '.,&') or not entered.isascii()) and
+                               '/' not in entered and '\\' not in entered and
+                               not entered.startswith('.') and '..' not in entered)
+            if not looks_like_name:
+                typer.echo(f"ERROR [{exc.code}]: {localized_error(exc)}", err=True)
+                typer.echo(tr("Please try again."), err=True)
+                continue
+            try:
+                customer_id = slugify(entered)
+            except FirmanderError as bad_name:
+                typer.echo(f"ERROR [{bad_name.code}]: {localized_error(bad_name)}", err=True)
+                continue
+            entered_as_name = entered
+
+        matching_ids = [customer for customer in customers if customer["id"] == customer_id]
+        if matching_ids:
+            if entered_as_name is not None:
+                # Slug collision: never silently invoice a *different* company
+                # merely because the new legal name maps to an existing ID.
+                typer.echo(
+                    f"ERROR [CUSTOMER_NAME_COLLISION]: "
+                    f"{tr('This name maps to an existing ID with a different company name:')} "
+                    f"{customer_id} ({matching_ids[0]['name']})",
+                    err=True,
+                )
+                continue
+            return select_customer(matching_ids[0])
+
+        typer.echo(tr("Customer does not exist:") + f" {entered}")
         if not typer.confirm(tr("Create this customer now?"), default=True):
-            typer.echo(tr("Choose an existing customer ID or create a new one."))
+            typer.echo(tr("Choose an existing customer or create a new one."))
             continue
-        values = prompt_customer_details()
-        # The ID chosen at invoice creation is preserved, even if name differs.
+        values = prompt_customer_details(name=entered_as_name)
         customer_doc = {
             'schema_version': 1, 'id': customer_id, 'name': values['name'].strip(),
             'address': {'street': values['street'], 'city': values['city'],
@@ -882,29 +969,75 @@ def _invoice_customer(root: Path) -> str:
             'contact': values['contact'],
         }
         path = create_customer(root, customer_doc)
-        typer.echo(tr("Customer created.") + f" {customer_id} → {path}")
+        typer.echo(f"{tr('Customer created.')} {values['name'].strip()} "
+                   f"(ID: {customer_id}) → {path}")
         return customer_id
 
 
-UNITS = (
-    ('h', 'hour'), ('pcs', 'pieces'), ('day', 'day'),
-    ('kg', 'kilogram'), ('m', 'metre'), ('m2', 'square metre'),
-    ('km', 'kilometre'), ('service', 'service'),
-)
+@unit_app.command('list')
+def unit_list(ctx: typer.Context) -> None:
+    """List built-in and company-specific units accepted by the invoice wizard."""
+    for number, (code, label) in enumerate(list_units(root_from(ctx)), start=1):
+        typer.echo(f"  {number}. {code:8} {tr(label)}")
 
 
-def _invoice_unit(default: str = 'pcs') -> str:
+def _invoice_unit(root: Path, default: str = 'pcs') -> str:
+    """Select a numbered unit, or offer to remember a new code in units.yaml."""
     while True:
+        units = list_units(root)
         value = typer.prompt(tr("Unit (? = list)"), default=default).strip()
         if value == '?':
-            typer.echo(tr("Common units (other units can also be entered):"))
-            for code, label in UNITS:
-                typer.echo(f"  {code:8} {tr(label)}")
+            typer.echo(tr("Available units (? = list; enter number or unit code):"))
+            for number, (code, label) in enumerate(units, start=1):
+                typer.echo(f"  {number}. {code:8} {tr(label)}")
             continue
-        if not value or len(value) > 20:
-            typer.echo(tr("Unit must contain 1–20 characters."), err=True)
+        if value.isdecimal():
+            index = int(value)
+            if 1 <= index <= len(units):
+                return units[index - 1][0]
+            typer.echo(tr('Unit number not found. Choose a number from the list or enter a unit code.'), err=True)
             continue
+        try:
+            validate_unit_code(value)
+        except ValueError as exc:
+            typer.echo(f"ERROR [UNIT_INVALID]: {tr(str(exc))}", err=True)
+            continue
+        if value in dict(units):
+            return value
+        typer.echo(f"{tr('Unit is not in the list:')} {value}")
+        if typer.confirm(tr('Add this unit to your company list?'), default=False):
+            try:
+                add_unit(root, value)
+            except FirmanderError as exc:
+                # Do not lose the entered unit if a competing process added it.
+                if exc.code != 'UNIT_EXISTS':
+                    raise
+            typer.echo(f"{tr('Unit saved to company list:')} {value}")
+        else:
+            typer.echo(tr('Unit used only for this item.'))
         return value
+
+
+def _invoice_price(default: str | None) -> str:
+    """Immediate expression feedback, explicit acceptance and numeric-only storage."""
+    while True:
+        proposed = (typer.prompt(tr('Unit price without VAT (EUR)'), default=default)
+                    if default is not None else typer.prompt(tr('Unit price without VAT (EUR)')))
+        try:
+            result = price_from_input(proposed)
+        except ValueError as exc:
+            typer.echo(f"ERROR [PRICE_INVALID]: {tr(str(exc))}", err=True)
+            typer.echo(tr('Please try again.'), err=True)
+            continue
+        if result.formula:
+            amount = Decimal(result.value)
+            display = f"{amount:.2f}" if amount == amount.quantize(Decimal('0.01')) else result.value
+            typer.echo(f"{tr('Calculated unit price:')} {display} EUR ({proposed.strip()})")
+            if result.rounded:
+                typer.echo(tr('Result rounded to 4 decimal places (ROUND_HALF_UP).'))
+            if not typer.confirm(tr('Use this calculated price?'), default=True):
+                continue
+        return result.value
 
 
 def _invoice_description(root: Path, default: str | None = None) -> tuple[str, dict | None]:
@@ -939,11 +1072,10 @@ def _invoice_item(root: Path, existing: dict | None = None) -> dict:
     original = existing or {}
     description, selected = _invoice_description(root, original.get('description'))
     defaults = selected or original
-    unit = _invoice_unit(defaults.get('unit', 'pcs'))
+    unit = _invoice_unit(root, defaults.get('unit', 'pcs'))
     quantity = invoice_prompt('Quantity', original.get('quantity', '1'),
                               lambda v: decimal_text(v, 'quantity', allow_zero=False))
-    unit_price = invoice_prompt('Unit price without VAT (EUR)', defaults.get('unit_price'),
-                                lambda v: decimal_text(v, 'unit_price'))
+    unit_price = _invoice_price(defaults.get('unit_price'))
     vat_payer = company_doc(root)['company']['tax']['vat_payer']
     default_rate = defaults.get('vat_rate', None if vat_payer else '0')
     if not vat_payer and default_rate is not None and Decimal(default_rate) > 0:
@@ -1054,9 +1186,8 @@ def service_add(
             raise FirmanderError('INPUT_FORMAT_INVALID', '--input-format requires --from', 3)
         service_id = invoice_prompt('Service ID', None, _valid_service_id)
         description = invoice_prompt('Service description', None, _valid_description)
-        unit = _invoice_unit()
-        unit_price = invoice_prompt('Unit price without VAT (EUR)', None,
-                                    lambda v: decimal_text(v, 'unit_price'))
+        unit = _invoice_unit(root_from(ctx))
+        unit_price = _invoice_price(None)
         vat_rate = invoice_prompt('VAT rate (%)', None, _validate_vat_prompt)
         data = {'schema_version': 1, 'id': service_id, 'description': description,
                 'unit': unit, 'unit_price': unit_price, 'vat_rate': vat_rate}

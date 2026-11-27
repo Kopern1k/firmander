@@ -334,3 +334,24 @@ The journal is **not** an invoice record and should not be edited manually.
 First-invoice onboarding recognizes year-specific configuration as an explicit
 user choice. An interactive fresh invoice asks about numbering before line
 items; external machine-readable `--from` inputs keep deterministic behavior.
+
+
+## Company unit catalog (v0.1.0a22)
+
+`<root>/units.yaml` is optional and stores additional unit codes:
+
+```yaml
+schema_version: 1
+units:
+  bal: bal
+  mesiac: mesiac
+```
+
+The interactive unit selector combines common units, entries from this file,
+and units used in existing service templates. CLI unit codes must start with a
+letter and may contain ASCII letters, digits, `.`, `_`, `-` (1–20 characters).
+This is only a company-local UI catalog, not an authoritative UNECE or UBL
+code list. The invoice model continues to store each line's unit as a string.
+Formula input to the interactive price prompt is calculated before validation;
+`unit_price` in YAML remains a numeric decimal string, maximum four decimal
+places. There is no executable expression in the stored document.

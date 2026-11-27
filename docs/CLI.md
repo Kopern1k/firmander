@@ -186,7 +186,8 @@ defaults to issue date + company `invoicing.due_days`. Dates are editable.
 
 At the line description prompt, `?` shows the company-local service catalog.
 A catalog ID (or list number) selects a description/unit/price/VAT default.
-At the unit prompt, `?` shows typical units; other text is accepted.
+At the unit prompt, `?` shows numbered units; new text codes can be
+used once or saved to a company-local list after confirmation.
 After each item, `[a]` adds, `[e]` edits, `[d]` deletes, `[f]` finishes.
 A review shows each net line amount and invoice totals before draft creation.
 Core checks still apply; this does **not** imply statutory VAT validation.
@@ -194,8 +195,8 @@ Core checks still apply; this does **not** imply statutory VAT validation.
 ## Customer ID normalisation (v0.1.0a15)
 
 The invoice wizard explains that capital letters become lowercase and whitespace
-becomes `_`. Conversion happens before looking up a customer, so `Airvolute`
-finds `airvolute.yaml`. Invalid IDs (path separators, unsupported punctuation,
+becomes `_`. Conversion happens before looking up a customer, so `Company`
+finds `company.yaml`. Invalid IDs (path separators, unsupported punctuation,
 too-short or too-long IDs) are rejected before invoice dates/items are prompted.
 `customer add --id` and YAML/JSON `id` use the same canonicalization; all
 persisted IDs remain lowercase.
@@ -230,3 +231,32 @@ then offers `[s]` show, `[e]` edit, `[i]` issue, `[r]` remove and start new
 When called with `--from`, it aborts immediately with `DRAFT_EXISTS` and
 prints the active invoice number instead of displaying prompts.
 The one-active-draft-per-company limit remains in effect.
+
+
+Interaktívny výber zákazníka pri `invoice new` uprednostňuje obchodné meno:
+`?` zobrazí číslovaný zoznam mien, vyberať možno číslom, celým menom
+alebo stabilným ID. Nejednoznačné rovnaké obchodné mená vyžadujú
+výber podľa čísla/ID; existujúce YAML ID sa nikdy nepremenuje.
+
+
+## Invoice units and manual price calculations (v0.1.0a22)
+
+```bash
+firmander unit list
+firmander invoice new
+firmander service add
+```
+
+`Unit (? = list)` supports `?` (numbered choices), an existing unit code, or
+new text codes. For unknown text codes the CLI asks before adding them to
+`<root>/units.yaml`, with optional one-time use. Numeric input is treated as a
+menu index only; an out-of-range index prompts again.
+
+Interactive **unit prices** accept regular quoted decimal values or a bounded
+formula, for example `3000*1.006` or `=round(3000*(1+0.5%),2)`. A percentage
+is division by 100 of the preceding numeric literal. `3000*0.5%` = 15,
+while `3000*(1+0.5%)` = 3015. A confirmation prompt displays the result;
+invalid formulas repeat the price question, and computed results are rounded
+at most to four decimal places with ROUND_HALF_UP. Persisted invoice drafts and
+service templates always contain a simple decimal-string `unit_price`. XML
+imports and YAML/JSON inputs never execute formulas.

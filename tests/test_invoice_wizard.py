@@ -31,8 +31,8 @@ def test_invoice_new_offers_to_create_first_customer_before_items(runner, sandbo
     root = make_company(runner, sandbox)
     # Country is first customer detail, after the requested customer ID and confirmation.
     inputs = '\n'.join([
-        'airvolute', '',        # customer ID, yes create
-        'SK', 'Airvolute s.r.o.', '', '', '',  # country, name, IČO, DIČ, IČ DPH
+        'company', '',        # customer ID, yes create
+        'SK', 'Company s.r.o.', '', '', '',  # country, name, IČO, DIČ, IČ DPH
         'Ulica 1', 'Bratislava', '81108', '', '',  # address and optional contacts
         '2026-11-08', '', '2026-11-30',
         'Počítačové služby', '?', 'h', '1', '1000', '0',
@@ -42,14 +42,14 @@ def test_invoice_new_offers_to_create_first_customer_before_items(runner, sandbo
     assert result.exit_code == 0, f'{result.output}\n{result.exception}'
     assert result.output.index('Customer does not exist') < result.output.index('Issue date')
     assert 'No customers registered' in result.output
-    assert 'Common units' in result.output
+    assert 'Available units' in result.output
     assert '2026-10-31' in result.output
     assert 'Subtotal without VAT: 1000.00 EUR' in result.output
     assert 'FV-2026-0001' in result.output
-    assert (root / 'customers' / 'airvolute.yaml').exists()
-    assert read_yaml(root / 'customers' / 'airvolute.yaml')['name'] == 'Airvolute s.r.o.'
+    assert (root / 'customers' / 'company.yaml').exists()
+    assert read_yaml(root / 'customers' / 'company.yaml')['name'] == 'Company s.r.o.'
     draft = current_draft(root)
-    assert draft['customer_id'] == 'airvolute'
+    assert draft['customer_id'] == 'company'
     assert draft['supply_date'] == '2026-10-31'
     assert draft['due_date'] == '2026-11-30'
     assert draft['items'][0]['unit'] == 'h'
@@ -174,7 +174,7 @@ def test_service_interactive_creation_with_slovak_translation(runner, sandbox):
     assert 'ID služby:' in added.output
     assert 'Popis služby:' in added.output
     assert 'Jednotka (? = zoznam)' in added.output
-    assert 'Bežné jednotky' in added.output
+    assert 'Dostupné jednotky' in added.output
     catalog = list_services(root)
     assert catalog[0]['id'] == 'graficky-navrh'
     assert catalog[0]['unit_price'] == '42.50'
@@ -206,7 +206,7 @@ def test_slovak_invoice_ui_translation(runner, sandbox):
     ]) + '\n'
     result = runner.invoke(app, ['--lang', 'sk', '--company', 'sro', 'invoice', 'new'], input=source)
     assert result.exit_code == 0, f'{result.output}\n{result.exception}'
-    for label in ('ID zákazníka (? = zoznam)', 'Dátum dodania',
+    for label in ('Zákazník (? = zoznam; číslo, názov alebo ID)', 'Dátum dodania',
                   'Popis / ID služby', 'Jednotka (? = zoznam)',
                   'Položky faktúry:', 'Spolu bez DPH: 100.00 EUR'):
         assert label in result.output, label

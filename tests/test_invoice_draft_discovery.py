@@ -73,7 +73,7 @@ def test_interactive_new_detects_draft_before_any_customer_prompt(runner, sandbo
     assert second.exit_code == 0, second.output
     assert "An active draft already exists: FV-2026-0001" in second.output
     assert "Existing draft:" in second.output
-    assert "Customer ID (? = list)" not in second.output
+    assert "Customer (? = list; number, name or ID)" not in second.output
     assert "Invoice items:" not in second.output
     assert current_draft(root) == first
 
@@ -136,7 +136,7 @@ def test_no_active_draft_still_opens_normal_wizard(runner, sandbox):
     setup_company(runner, sandbox)
     result = runner.invoke(app, args("new"), input="partner\n2026-11-08\n\n\nService\nh\n1\n10\n0\nf\n")
     assert result.exit_code == 0, f"{result.output}\n{result.exception}"
-    assert "Customer ID (? = list)" in result.output
+    assert "Customer (? = list; number, name or ID)" in result.output
     assert "An active draft already exists" not in result.output
 
 
