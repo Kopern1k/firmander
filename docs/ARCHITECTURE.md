@@ -86,3 +86,14 @@ with user override. The wizard renders an interim view from the same
 `core/invoice_models.calculate()` function used for `invoice check`.
 Invoice drafts are saved only at successful completion, while a newly created
 customer is persisted immediately as its own document.
+
+## Multi-file numbering update recovery (v0.1.0a18)
+
+`core/numbering.py` owns locking, preview and approved draft renumbering.
+A small durable journal written before changing `company.yaml` or the draft
+supports idempotent roll-forward after a crash (including the intermediate
+state when old and new draft filenames temporarily coexist). Normal CLI
+entrypoints recover the journal before reading the selected company;
+core functions holding the lock also complete pending changes on entry.
+No issued document or `numbering/issued.yaml` state is modified by a draft
+renumber transaction. Issuing an invoice never silently approves renumbering.

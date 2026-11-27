@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 import re
 import os
+import sys
 from pathlib import Path
 import shlex
 import subprocess
@@ -31,10 +33,14 @@ except ImportError:  # pragma: no cover - compatibility with older Typer
 
 from firmander.core.invoices import (
     new_draft, inspect_draft, current_draft, update_draft, cancel_draft,
-    issue_draft, list_issued,
+    issue_draft, list_issued, list_invoices,
 )
 from firmander.core.invoice_models import InvoiceInput, InvoiceLine, calculate, decimal_text
-from firmander.core.numbering import next_number
+from firmander.core.numbering import (
+    next_number, configure_numbering, ensure_numbering_compatible,
+    read_issued, render_number, series_for_year, validate_number_format,
+    draft_renumber_preview, recover_pending_numbering, save_numbering_company_locked,
+)
 from firmander.core.company import (
     company_doc, lifecycle_doc, pause_company, resume_company, status_info,
 )
@@ -42,7 +48,7 @@ from firmander.core.config import (
     attach_company, config_path, default_data_dir, find_duplicate_company, load_registry, register_company,
     resolve_root, set_default, archive_company, restore_archived_company, deleted_data_dir,
 )
-from firmander.core.customers import get_customer, list_customers, slugify
+from firmander.core.customers import get_customer, list_customers, slugify, normalize_customer_id
 from firmander.core.errors import FirmanderError
 from firmander.core.storage import locked, read_yaml, write_yaml
 from firmander.core.serialization import load_document
@@ -57,6 +63,7 @@ from firmander.core.identifiers import (
 )
 from .i18n import configure, tr
 from .company_selector import select_company
+from .editable_prompt import editable_prompt
 
 app = typer.Typer(no_args_is_help=True, help="Firmander: local-first business toolkit")
 company_app = typer.Typer(no_args_is_help=True, help="Manage isolated company profiles")
@@ -64,10 +71,12 @@ customer_app = typer.Typer(no_args_is_help=True, help="Manage customers")
 config_app = typer.Typer(no_args_is_help=True, help="Show global configuration")
 invoice_app = typer.Typer(no_args_is_help=True, help="Invoice drafts and local records")
 service_app = typer.Typer(no_args_is_help=True, help="Reusable invoice line templates")
+numbering_app = typer.Typer(no_args_is_help=False, help="Inspect or configure invoice number series")
 app.add_typer(company_app, name="company")
 app.add_typer(customer_app, name="customer")
 app.add_typer(config_app, name="config")
 app.add_typer(invoice_app, name="invoice")
+invoice_app.add_typer(numbering_app, name="numbering")
 app.add_typer(service_app, name="service")
 
 
@@ -80,7 +89,7 @@ def app_options(
     version: bool = typer.Option(False, "--version", is_eager=True, help="Show version and exit"),
 ) -> None:
     if version:
-        typer.echo("Firmander 0.1.0a14")
+        typer.echo("Firmander 0.1.0a20")
         raise typer.Exit()
     configure(lang)
     ctx.obj = {"company": company, "data_dir": data_dir}
@@ -188,7 +197,9 @@ def prompt_registration(country: str) -> dict[str, str] | None:
     }
 
 def root_from(ctx: typer.Context) -> Path:
-    return resolve_root(ctx.obj["company"], ctx.obj["data_dir"])
+    root = resolve_root(ctx.obj["company"], ctx.obj["data_dir"])
+    recover_pending_numbering(root)
+    return root
 
 
 def output(data: Any, fmt: str = "table") -> None:
@@ -206,7 +217,7 @@ def output(data: Any, fmt: str = "table") -> None:
         typer.echo(str(data))
 
 
-def edit_yaml(path: Path, validator) -> None:
+def edit_yaml(path: Path, validator, *, before_commit=None, custom_writer=None) -> None:
     """Edit a private temp copy, validate, then commit atomically."""
     original = read_yaml(path)
     fd, temp_name = tempfile.mkstemp(prefix=f"firmander-{path.stem}-", suffix=".yaml")
@@ -231,13 +242,19 @@ def edit_yaml(path: Path, validator) -> None:
             updated.get("id") or updated.get("company", {}).get("id")
         ):
             raise FirmanderError("ID_IMMUTABLE", "Cannot change a document ID", 3)
+        if before_commit is not None:
+            before_commit(original, updated)
         # Avoid silent lost updates when another process edited during external editor use.
         from firmander.core.storage import locked
         lockroot = path.parent if path.name == "company.yaml" else path.parent.parent
         with locked(lockroot / ".firmander" / "lock"):
             if read_yaml(path) != original:
                 raise FirmanderError("EDIT_CONFLICT", "File changed while editing", 4)
-            write_yaml(path, updated)
+            validator(updated)
+            if custom_writer is not None:
+                custom_writer(original, updated)
+            else:
+                write_yaml(path, updated)
     finally:
         temp_path.unlink(missing_ok=True)
 
@@ -458,7 +475,8 @@ def _edit_company_file(root: Path) -> None:
 
     with locked(registry_lock()):
         def validate_unique(doc: dict[str, Any]) -> None:
-            check_company(doc)
+            # Company edits must not silently modify issued-number series.
+            ensure_numbering_compatible(root, doc)
             cfg = load_registry()
             # Exclude the entry being edited from the duplicate scan.
             aliases = [alias for alias, entry in cfg["companies"].items()
@@ -706,9 +724,14 @@ def customer_add(
         if any(v is not None for v in (name, ico, vat_id, street, city, postal_code, country)):
             raise FirmanderError("INPUT_CONFLICT", "--from cannot be combined with customer detail flags", 3)
         doc = load_document(from_file, fmt=input_format)
-        if customer_id is not None and "id" in doc and doc["id"] != customer_id:
-            raise FirmanderError("CUSTOMER_ID_MISMATCH", "--id differs from id in customer document", 3)
-        if "id" not in doc:
+        if customer_id is not None:
+            customer_id = normalize_customer_id(customer_id)
+        if "id" in doc:
+            normalized = normalize_customer_id(doc["id"])
+            if customer_id is not None and normalized != customer_id:
+                raise FirmanderError("CUSTOMER_ID_MISMATCH", "--id differs from id in customer document", 3)
+            doc["id"] = normalized
+        else:
             if customer_id is None:
                 if not isinstance(doc.get("name"), str):
                     raise FirmanderError("CUSTOMER_NAME_REQUIRED", "Customer name is required", 3)
@@ -750,7 +773,13 @@ def customer_add(
     dic = validate_dic(dic, country)
     vat_id = validate_vat_id(vat_id, country)
     postal_code = validate_postal_code(postal_code, country)
-    customer_id = customer_id or slugify(name)
+    if customer_id is not None:
+        original_id = customer_id
+        customer_id = normalize_customer_id(customer_id)
+        if customer_id != original_id:
+            typer.echo(tr("Customer ID normalized to:") + f" {customer_id}")
+    else:
+        customer_id = slugify(name)
     doc = {
         "schema_version": 1, "id": customer_id, "name": name.strip(),
         "address": {"street": street, "city": city, "postal_code": postal_code,
@@ -778,6 +807,7 @@ def customer_show(
 @customer_app.command("edit")
 def customer_edit(ctx: typer.Context, customer_id: str) -> None:
     root = root_from(ctx)
+    customer_id = normalize_customer_id(customer_id)
     get_customer(root, customer_id)
     edit_yaml(root / "customers" / f"{customer_id}.yaml", check_customer)
     typer.echo(tr("Customer saved."))
@@ -814,10 +844,10 @@ def _invoice_customer(root: Path) -> str:
     customers = list_customers(root)
     if not customers:
         typer.echo(tr("No customers registered yet. You can create one now."))
+    typer.echo(tr("Customer IDs: uppercase becomes lowercase, spaces become '_' (2–64 characters)."))
     while True:
-        customer_id = typer.prompt(tr("Customer ID (? = list)"))
-        customer_id = customer_id.strip()
-        if customer_id == "?":
+        typed_id = typer.prompt(tr("Customer ID (? = list)"))
+        if typed_id.strip() == "?":
             if not customers:
                 typer.echo(tr("No customers registered."))
             else:
@@ -825,10 +855,13 @@ def _invoice_customer(root: Path) -> str:
                     typer.echo(f"  {customer['id']}  {customer['name']}")
             continue
         try:
-            validate_id(customer_id)
+            customer_id = normalize_customer_id(typed_id)
         except FirmanderError as exc:
             typer.echo(f"ERROR [{exc.code}]: {localized_error(exc)}", err=True)
+            typer.echo(tr("Please try again."), err=True)
             continue
+        if customer_id != typed_id:
+            typer.echo(tr("Customer ID normalized to:") + f" {customer_id}")
         if any(row['id'] == customer_id for row in customers):
             # Also validate that the file is accessible and correctly formed.
             get_customer(root, customer_id)
@@ -1048,18 +1081,255 @@ def service_edit(ctx: typer.Context, service_id: str) -> None:
     typer.echo(tr("Service saved."))
 
 
-@invoice_app.command("numbering")
+def _wizard_year(initial: int) -> int:
+    """Ask for an invoice year without ending the wizard on a typo."""
+    while True:
+        raw = typer.prompt(tr("Year to configure"), default=str(initial)).strip()
+        if raw.isascii() and raw.isdecimal() and 2000 <= int(raw) <= 2999:
+            return int(raw)
+        typer.echo(f"ERROR [NUMBER_YEAR_INVALID]: {tr('Enter a year from 2000 to 2999.')}", err=True)
+
+
+def _wizard_format(current: str, year: int, sequence: int) -> str:
+    """Show examples: normal users should not need to know {NNNN} syntax."""
+    standard = "FV-{YYYY}-{NNNN}"
+    typer.echo(tr("Select invoice number format:"))
+    typer.echo(f"  1. {tr('Current format')}: {render_number(current, year, sequence)} ({current})")
+    typer.echo(f"  2. {tr('Firmander format')}: {render_number(standard, year, sequence)} ({standard})")
+    typer.echo(f"  3. {tr('Custom format')}")
+    while True:
+        selection = typer.prompt(tr("Selection"), default="1").strip()
+        if selection == "1":
+            return current
+        if selection == "2":
+            return standard
+        if selection == "3":
+            typer.echo(tr("Use {YYYY} for the year and {NNNN} for the padded sequence."))
+            while True:
+                proposed = editable_prompt(tr("Number format"), default=current).strip()
+                try:
+                    validate_number_format(proposed)
+                except ValueError as exc:
+                    typer.echo(f"ERROR [NUMBER_FORMAT_INVALID]: {exc}", err=True)
+                    continue
+                return proposed
+        typer.echo(f"ERROR [INVALID_CHOICE]: {tr('Choose 1, 2 or 3.')}", err=True)
+
+
+def _wizard_first_number(current: int, year: int) -> int:
+    typer.echo(tr("Starting number = first invoice created by Firmander in that year."))
+    typer.echo(tr("Example: last invoice from old software ended in 42; enter 43."))
+    while True:
+        raw = typer.prompt(tr("Starting sequence number"), default=str(current)).strip()
+        if raw.isascii() and raw.isdecimal() and 1 <= int(raw) <= 999_999_999:
+            return int(raw)
+        typer.echo(f"ERROR [NUMBER_FIRST_INVALID]: {tr('Enter a positive sequence number.')}", err=True)
+
+
+def _numbering_setup(root: Path, default_year: int | None = None, *, fixed_year: bool = False) -> None:
+    """Human-friendly transaction: collect, preview, confirm, then persist safely."""
+    year = default_year if fixed_year and default_year is not None else _wizard_year(default_year or date.today().year)
+    current = company_doc(root)
+    mask, first, reset = series_for_year(current, year)
+    number, sequence, _ = next_number(root, current, year)
+    typer.echo(f"\n{tr('Current next invoice number')}: {number}")
+    chosen_format = _wizard_format(mask, year, sequence)
+    chosen_first = _wizard_first_number(first, year)
+    reset_yearly = typer.confirm(tr("Start a new sequence each calendar year?"),
+                                 default=(reset == "yearly"))
+    chosen_reset = "yearly" if reset_yearly else "never"
+    revised = deepcopy(current)
+    spec = revised["invoicing"]["numbering"]
+    spec.setdefault("years", {}).setdefault(str(year), {}).update(
+        {"format": chosen_format, "first_number": chosen_first}
+    )
+    spec["reset"] = chosen_reset
+    # Preview only — no write. Issued documents are always immutable;
+    # the active draft can move to the new *provisional* number with consent.
+    ensure_numbering_compatible(root, revised, allow_draft_renumber=True)
+    proposed, proposed_sequence, _ = next_number(root, revised, year)
+    draft_change = draft_renumber_preview(root, revised)
+    typer.echo(f"\n{tr('Proposed next invoice number')}: {proposed}")
+    typer.echo(f"{tr('Year')}: {year}")
+    typer.echo(f"{tr('Starting sequence number')}: {chosen_first}")
+    typer.echo(f"{tr('Reset sequence each year')}: {tr('yes') if reset_yearly else tr('no')}")
+    typer.echo(f"{tr('Configuration file')}: {root / 'company.yaml'}")
+    if ((chosen_format, chosen_first, chosen_reset) == (mask, first, reset)
+            and not draft_change):
+        typer.echo(tr("No changes needed."))
+        return
+    if draft_change:
+        typer.echo(f"{tr('Active draft provisional number will change')}: "
+                   f"{draft_change['old_number']} → {draft_change['new_number']}")
+        if not typer.confirm(tr("Accept draft renumbering?"), default=False):
+            typer.echo(tr("No changes saved."))
+            return
+    if not typer.confirm(tr("Save numbering changes?"), default=False):
+        typer.echo(tr("No changes saved."))
+        return
+    # Revalidate inside the actual storage lock before atomic commit.
+    saved, _, _ = configure_numbering(root, year, chosen_format, chosen_first, chosen_reset,
+                                     allow_draft_renumber=bool(draft_change))
+    typer.echo(tr("Numbering saved.") + f" {saved}")
+
+
+@numbering_app.callback(invoke_without_command=True)
 def invoice_numbering(
     ctx: typer.Context,
-    year: int = typer.Option(..., "--year", min=2000, max=2999),
+    year: Optional[int] = typer.Option(None, "--year", min=2000, max=2999),
     fmt: str = typer.Option("table", "--format", help="table|json"),
 ) -> None:
-    """Preview next free number. Does not reserve it."""
+    """Show the next number. In a terminal, optionally open the setup wizard."""
+    if ctx.invoked_subcommand is not None:
+        return
+    selected_year = year or date.today().year
     root = root_from(ctx)
-    from firmander.core.company import company_doc
-    number, sequence, mask = next_number(root, company_doc(root), year)
-    output({"year": year, "next_invoice_number": number,
-            "next_sequence": sequence, "format": mask}, fmt)
+    number, sequence, mask = next_number(root, company_doc(root), selected_year)
+    output({"year": selected_year, "next_invoice_number": number,
+            "next_sequence": sequence, "format": mask,
+            "config_file": str(root / "company.yaml"),
+            "numbering_state_file": str(root / "numbering" / "issued.yaml")}, fmt)
+    if fmt == "table" and sys.stdin.isatty() and sys.stdout.isatty():
+        if typer.confirm(tr("Change invoice numbering?"), default=False):
+            _numbering_setup(root, selected_year)
+    elif fmt == "table":
+        typer.echo(tr("To change numbering interactively: firmander invoice numbering setup"))
+
+
+@numbering_app.command("setup")
+def invoice_numbering_setup(
+    ctx: typer.Context,
+) -> None:
+    """Interactively configure invoice numbering, no option names to remember."""
+    _numbering_setup(root_from(ctx))
+
+
+@numbering_app.command("set")
+def invoice_numbering_set(
+    ctx: typer.Context,
+    year: Optional[int] = typer.Option(None, "--year", min=2000, max=2999),
+    number_format: Optional[str] = typer.Option(None, "--number-format", help="E.g. 2026/{NNNN}"),
+    first_number: Optional[int] = typer.Option(None, "--first-number", min=1, max=999999999),
+    reset: Optional[str] = typer.Option(None, "--reset", help="yearly|never"),
+) -> None:
+    """Configure a year; no options in a terminal opens the guided setup."""
+    if number_format is None and first_number is None and reset is None:
+        if sys.stdin.isatty():
+            _numbering_setup(root_from(ctx), year)
+            return
+        raise FirmanderError("CLI_USAGE", "For interactive setup use 'firmander invoice numbering setup' in a terminal, or supply --year and a numbering option", 2)
+    if year is None:
+        raise FirmanderError("CLI_USAGE", "--year is required for scripted numbering changes; interactive alternative: firmander invoice numbering setup", 2)
+    root = root_from(ctx)
+    result = configure_numbering(root, year, number_format, first_number, reset)
+    output({"year": year, "next_invoice_number": result[0], "next_sequence": result[1],
+            "format": result[2], "config_file": str(root / "company.yaml")})
+
+
+@numbering_app.command("edit")
+def invoice_numbering_edit(ctx: typer.Context) -> None:
+    """Open company.yaml in $EDITOR to edit invoicing.numbering."""
+    root = root_from(ctx)
+    approved = False
+
+    original_company = company_doc(root)
+
+    def validate(doc: dict) -> None:
+        # 'numbering edit' is scoped to numbering only. Use 'company edit'
+        # for other fields to avoid accidental unrelated modifications.
+        unchanged = deepcopy(original_company)
+        proposed = deepcopy(doc)
+        unchanged.get("invoicing", {}).pop("numbering", None)
+        proposed.get("invoicing", {}).pop("numbering", None)
+        if unchanged != proposed:
+            raise FirmanderError("NUMBER_EDIT_SCOPE", "Only invoicing.numbering may be edited here; use company edit for other fields", 3)
+        ensure_numbering_compatible(root, doc, allow_draft_renumber=True)
+
+    def confirm_draft_change(old: dict, updated: dict) -> None:
+        nonlocal approved
+        changed = draft_renumber_preview(root, updated)
+        if not changed:
+            return
+        typer.echo(f"{tr('Active draft provisional number will change')}: "
+                   f"{changed['old_number']} → {changed['new_number']}")
+        if not typer.confirm(tr("Accept draft renumbering?"), default=False):
+            raise FirmanderError("NUMBER_CHANGE_CANCELLED", "Draft renumbering not confirmed; no changes saved", 2)
+        approved = True
+
+    def commit(old: dict, updated: dict) -> None:
+        changed = draft_renumber_preview(root, updated)
+        if changed and not approved:
+            raise FirmanderError("NUMBER_CHANGE_CANCELLED", "Draft renumbering not confirmed", 2)
+        save_numbering_company_locked(root, updated, allow_draft_renumber=approved)
+
+    typer.echo(f"Editing invoicing.numbering in {root / 'company.yaml'}")
+    edit_yaml(root / "company.yaml", validate, before_commit=confirm_draft_change,
+              custom_writer=commit)
+    typer.echo(tr("Company saved."))
+
+
+def _offer_initial_numbering(root: Path, year: int) -> bool:
+    """Only ask on an interactive terminal, before any invoice has been created.
+
+    Any explicit year config indicates the user already made a choice. Piped
+    inputs and --from remain deterministic for scripts and existing workflows.
+    """
+    return (sys.stdin.isatty()
+            and str(year) not in company_doc(root)["invoicing"]["numbering"].get("years", {})
+            and not read_issued(root)
+            and not list((root / "drafts").glob("*.draft.yaml")))
+
+
+def _handle_active_invoice_draft(ctx: typer.Context, root: Path, *, imported: bool) -> bool:
+    """Preflight existing draft *before* collecting customer, dates or items.
+
+    Returns True only if the current draft was explicitly discarded and a new
+    invoice may be started. All other interactive actions end `invoice new`.
+    --from is non-interactive; it fails immediately with actionable context.
+    """
+    from firmander.core.invoices import _draft_path
+
+    if _draft_path(root) is None:
+        return True
+    draft = current_draft(root)
+    number = draft["invoice_number"]
+    if imported:
+        raise FirmanderError(
+            "DRAFT_EXISTS",
+            f"{tr('An active draft already exists')}: {number}. "
+            f"{tr('Use invoice list, invoice show, invoice edit or invoice cancel.')}",
+            4,
+        )
+
+    typer.echo(f"\n{tr('An active draft already exists')}: {number}")
+    typer.echo(f"{tr('Customer')}: {draft['customer_id']}  "
+               f"{tr('Issue date')}: {draft['issue_date']}")
+    while True:
+        choice = typer.prompt(
+            tr("Existing draft: [s]how, [e]dit, [i]ssue, [r]emove and start new, [c]ancel"),
+            default="c",
+        ).strip().lower()
+        if choice in {"s", "show"}:
+            invoice_show(ctx, fmt="table")
+        elif choice in {"e", "edit"}:
+            invoice_edit(ctx, from_file=None, input_format="auto")
+            return False
+        elif choice in {"i", "issue"}:
+            invoice_issue(ctx, yes=False)
+            return False
+        elif choice in {"r", "remove"}:
+            if typer.confirm(
+                f"{tr('Discard draft and start a new invoice')} {number}?",
+                default=False,
+            ):
+                cancel_draft(root)
+                typer.echo(tr("Draft cancelled. Starting a new invoice."))
+                return True
+        elif choice in {"c", "cancel", "q", "quit"}:
+            typer.echo(tr("Existing draft preserved. No new invoice created."))
+            return False
+        else:
+            typer.echo(tr("Choose s, e, i, r or c."))
 
 
 @invoice_app.command("new")
@@ -1069,6 +1339,8 @@ def invoice_new(
     input_format: str = typer.Option("auto", "--input-format", help="auto|yaml|json"),
 ) -> None:
     root = root_from(ctx)
+    if not _handle_active_invoice_draft(ctx, root, imported=from_file is not None):
+        return
     if from_file:
         source = load_document(from_file, fmt=input_format)
     else:
@@ -1080,6 +1352,20 @@ def invoice_new(
         customer_id = _invoice_customer(root)
         issued_on = invoice_prompt("Issue date (YYYY-MM-DD)", today.isoformat(),
                                    lambda raw: date_iso(raw, "issue_date"))
+        # Ask before collecting line items, so the user can continue an
+        # external series without having to cancel a newly created draft.
+        # A year configured explicitly in company.yaml is already a deliberate choice.
+        if _offer_initial_numbering(root, int(issued_on[:4])):
+            next_number_preview = next_number(root, company_doc(root), int(issued_on[:4]))[0]
+            typer.echo(f"\n{tr('First invoice: current proposed number')}: {next_number_preview}")
+            if typer.confirm(tr("Configure numbering for your first invoice?"), default=True):
+                _numbering_setup(root, int(issued_on[:4]), fixed_year=True)
+            # Record the selected year's defaults even when the user elects to
+            # keep them, so cancelling a draft does not trigger onboarding again.
+            selected = company_doc(root)
+            if str(issued_on[:4]) not in selected["invoicing"]["numbering"].get("years", {}):
+                fmt, first, reset = series_for_year(selected, int(issued_on[:4]))
+                configure_numbering(root, int(issued_on[:4]), fmt, first, reset)
         # Derive the supply-date default from the selected issue date, not
         # directly from the system clock (important for backdated invoices).
         previous_month = last_day_previous_month(date.fromisoformat(issued_on))
@@ -1164,8 +1450,65 @@ def invoice_issue(ctx: typer.Context, yes: bool = typer.Option(False, "--yes")) 
 
 
 @invoice_app.command("list")
-def invoice_list(ctx: typer.Context, fmt: str = typer.Option("table", "--format")) -> None:
-    output(list_issued(root_from(ctx)), fmt)
+def invoice_list(
+    ctx: typer.Context,
+    fmt: str = typer.Option("table", "--format", help="table|json"),
+    status: str = typer.Option("all", "--status", help="all|draft|issued"),
+) -> None:
+    """List active draft first, then issued invoices (newest first)."""
+    output(list_invoices(root_from(ctx), status=status), fmt)
+
+def info_data(company: Optional[str] = None, data_dir: Optional[Path] = None) -> dict[str, Any]:
+    """Read-only local context; works even if no company can be selected."""
+    registry = load_registry()
+    companies = registry["companies"]
+    direct_root = data_dir is not None or (company is None and bool(os.environ.get("FIRMANDER_DATA_DIR")))
+    active_alias = company if company is not None else (None if direct_root else registry.get("default_company"))
+    if active_alias is None and data_dir is None and not os.environ.get("FIRMANDER_DATA_DIR") and len(companies) == 1:
+        active_alias = next(iter(companies))
+    result: dict[str, Any] = {
+        "config_file": str(config_path()),
+        "default_company": registry.get("default_company"),
+        "registered_companies": sorted(companies),
+        "company_data_dirs": {alias: entry["data_dir"] for alias, entry in sorted(companies.items())},
+        "selected_company": active_alias,
+        "data_dir": None,
+        "company_file": None,
+        "numbering_config": None,
+        "numbering_state_file": None,
+        "draft_invoices": None,
+        "issued_invoices": None,
+        "issued_by_year": {},
+    }
+    # No selection is normal when multiple companies are registered without a
+    # default. 'firmander info' must still show where the registry is stored.
+    if active_alias is None and data_dir is None and not os.environ.get("FIRMANDER_DATA_DIR"):
+        return result
+    root = resolve_root(company, data_dir)
+    if active_alias is None:
+        active_alias = next((key for key, entry in companies.items()
+                             if Path(entry["data_dir"]).expanduser().resolve() == root), None)
+    result["selected_company"] = active_alias or "(direct data directory)"
+    result["data_dir"] = str(root)
+    result["company_file"] = str(root / "company.yaml")
+    result["numbering_config"] = "invoicing.numbering in company.yaml"
+    result["numbering_state_file"] = str(root / "numbering" / "issued.yaml")
+    result["draft_invoices"] = len(list((root / "drafts").glob("*.draft.yaml")))
+    issued = read_issued(root)
+    by_year: dict[str, int] = {}
+    for document in issued:
+        key = str(document["year"])
+        by_year[key] = by_year.get(key, 0) + 1
+    result["issued_invoices"] = len(issued)
+    result["issued_by_year"] = dict(sorted(by_year.items()))
+    return result
+
+
+@app.command("info")
+def info(ctx: typer.Context, fmt: str = typer.Option("table", "--format", help="table|json")) -> None:
+    """Show configuration paths, selected company and invoice counts by year."""
+    output(info_data(ctx.obj["company"], ctx.obj["data_dir"]), fmt)
+
 
 @config_app.command("show")
 def config_show(fmt: str = typer.Option("table", "--format")) -> None:
@@ -1173,7 +1516,25 @@ def config_show(fmt: str = typer.Option("table", "--format")) -> None:
 
 
 def main() -> None:
+    # Compatibility with the intuitive shorthand 'invoice numbering 2026'.
+    # A numbering subcommand group cannot also declare an optional positional
+    # argument in Typer: it would swallow 'set' and 'edit'. Rewrite only a
+    # four-digit year passed immediately after the preview command.
+    for index in range(1, len(sys.argv) - 2):
+        if (sys.argv[index:index+2] == ["invoice", "numbering"]
+                and re.fullmatch(r"[12][0-9]{3}", sys.argv[index+2])):
+            sys.argv[index+2:index+3] = ["--year", sys.argv[index+2]]
+            break
     try:
+        if sys.argv[1:] == ["--data-dir"]:
+            # Typer normally raises "Option '--data-dir' requires an argument".
+            # Provide the current selection before exiting with a usage error.
+            result = info_data()
+            typer.echo(f"Current data directory: {result['data_dir'] or '(no company selected)'}")
+            typer.echo(f"Config file: {result['config_file']}")
+            typer.echo("ERROR [CLI_USAGE]: --data-dir requires PATH (a directory).", err=True)
+            typer.echo("Usage: firmander --data-dir PATH <command>   |   firmander info", err=True)
+            raise SystemExit(2)
         app(standalone_mode=False)
     except FirmanderError as exc:
         typer.echo(f"ERROR [{exc.code}]: {localized_error(exc)}", err=True)

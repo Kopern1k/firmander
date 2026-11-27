@@ -4,7 +4,7 @@
 
 Firmander is an early-stage, modular Python CLI for managing independent company profiles and business data as human-readable YAML files. No cloud account, background daemon or database server is needed.
 
-> **Status: v0.1.0a14 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
+> **Status: v0.1.0a20 alpha.** Company profiles and customers work as before. The invoice core now creates, checks, edits and locally finalizes simple SK/EUR invoice records in YAML, with Decimal-based calculation and configurable numbering. **These local records are not complete electronic/tax invoices**: PDF, UBL/Peppol XML, legal tax-regime verification, delivery, corrections and accounting exports are not implemented yet. Do not send the resulting YAML to customers as a finished eFaktúra.
 
 ## Invoice core — first implementation (v0.1.0a11)
 
@@ -15,7 +15,7 @@ without importing historical invoices. Open `company.yaml` via:
 firmander --company moja-sro company edit
 ```
 
-Configure `invoicing.numbering` **before creating the first draft**:
+Configure `invoicing.numbering` **before creating the first draft**, or let the first interactive `invoice new` offer you the same wizard:
 
 ```yaml
 invoicing:
@@ -49,7 +49,29 @@ Number tokens: `{N}`, `{NN}`, `{NNN}`, ... `{NNNNNNNNN}` (minimum padded
 width, no truncation). Optional `{YYYY}` and `{YY}` insert the issue year.
 `/` is permitted in the **display number** and mapped to `_` in filenames.
 
+The configuration lives in the selected company's `<data-dir>/company.yaml`,
+inside `invoicing.numbering`. Do **not** edit `numbering/issued.yaml`:
+that is the generated allocation high-water mark. `invoice numbering set`
+validates the changed configuration against previously issued invoices and
+active drafts; it refuses changes that would conflict. The interactive `numbering setup` and `numbering edit`
+can renumber an active **provisional draft** only after showing the old/new number
+and receiving explicit confirmation. After an invoice has
+been issued in a year, its numbering series is locked. `--data-dir PATH` is
+an override for **one command**, not a persistent configuration setting;
+use `company select` to persist a default and `firmander info` to inspect it.
+When no company is selected, `firmander info` still shows the registry path
+and known company IDs without guessing which company's invoices to count.
+
 ```bash
+firmander info                                         # XDG paths, selected company, invoice counts
+firmander info --format json                           # stable data for scripts
+firmander --data-dir                                   # show current directory + missing PATH usage (exit 2)
+firmander invoice numbering                            # next number; interactive offer to change
+firmander invoice numbering setup                      # easy wizard: year, format, starting number, confirm
+firmander invoice numbering 2026                       # shorthand for --year 2026
+firmander invoice numbering set --year 2026 --number-format '2026/{NNNN}' --first-number 43  # scripts
+firmander invoice numbering set --year 2027 --number-format 'FV-{YYYY}-{NNNN}' --first-number 1  # scripts
+firmander invoice numbering edit                       # advanced manual edit in $EDITOR
 firmander --company moja-sro invoice numbering --year 2026
 firmander --company moja-sro invoice new --from examples/invoice.yaml
 firmander --company moja-sro invoice check --format json
@@ -58,8 +80,72 @@ firmander --company moja-sro invoice edit             # uses $EDITOR
 firmander --company moja-sro invoice edit --from examples/invoice.yaml
 firmander --company moja-sro invoice cancel           # release provisional number
 firmander --company moja-sro invoice issue             # prompts for confirmation
-firmander --company moja-sro invoice list
+firmander --company moja-sro invoice list             # draft + issued (draft first)
+firmander --company moja-sro invoice list --status draft   # only active draft
+firmander --company moja-sro invoice list --status issued  # only issued
 ```
+
+### Existing invoice draft: prevent lost data (v0.1.0a20)
+
+There is currently **at most one active draft per company**. `invoice list`
+now shows it **first**, with `status=draft` and `provisional=True`, followed
+by issued invoices with `status=issued`. Use `--status draft|issued|all` to
+filter; `--format json` preserves machine-readable statuses.
+
+Before `invoice new` asks for a customer or any line items, it checks whether
+an active draft already exists. If so, the menu offers `[s]` show,
+`[e]` edit (using `$EDITOR`), `[i]` issue (with the usual explicit YAML-only
+confirmation), `[r]` discard and start a new invoice (with a second
+confirmation), or `[c]` keep the draft and exit (default). Rejecting the
+confirmation leaves the draft untouched. With `--from` the command is
+non-interactive, fails immediately with `DRAFT_EXISTS` and identifies the
+existing draft and useful commands. There is no silent replacement.
+
+
+**Editing a custom number format in a terminal (v0.1.0a20):** the existing
+format is now preloaded *inside the editable terminal line*. Use **Left/Right**,
+**Home/End**, **Backspace/Delete** to change just part of the format; **Enter**
+accepts the visible text. This relies on Python's standard `readline` on Linux.
+For short fields such as year, quantity or price we intentionally keep the
+normal `[default]` behavior so typing a new value immediately replaces it.
+With piped input or in tests, the old `[...]` default behavior is retained.
+
+### Interactive invoice numbering (v0.1.0a18)
+
+**Normal users do not need to memorize option flags**. Run `firmander invoice
+numbering setup` in a terminal, select a year, then choose (1) the current
+format, (2) Firmander `FV-{YYYY}-{NNNN}` or (3) a custom pattern. Enter the
+first sequence number to be issued by Firmander in that year, decide whether
+to reset each year, preview the next invoice number and confirm. Nothing is
+written on cancellation. In an interactive terminal, a bare `firmander invoice
+numbering` first prints the next number and then offers the same wizard.
+
+When redirected or used in scripts, `firmander invoice numbering` is
+read-only and `--format json` produces parseable JSON without interactive
+questions. Existing `numbering set --year ...` flags remain supported for
+shell automation. Year-specific changes and draft/issued number safeguards
+are shared with the original `numbering set` implementation.
+
+**First invoice onboarding:** when `invoice new` runs in a terminal and no
+issued invoice, active draft or explicit year settings exist for the selected
+issue year, it displays the proposed invoice number and offers the setup wizard
+**after the issue date but before supply/due dates and line items**. The year
+is derived from the chosen issue date. You can keep the current format/start
+at 1, or continue an old system's series (e.g. first Firmander number 43).
+The chosen year's default is remembered even when you decline to customize,
+so cancelling the draft does not repeatedly reopen onboarding. `--from` and
+piped inputs do not ask questions and preserve the existing default/explicit
+numbering; for automation, configure the series ahead of time.
+
+**Editing numbering with a draft:** `invoice numbering setup` and `invoice
+numbering edit` show the change from old to new provisional invoice number
+and require a separate **No-by-default** confirmation before committing.
+They move the draft file and update the number in the draft. Issued documents
+are never renumbered, and `invoice issue` never silently accepts a mismatch;
+run numbering setup/edit first. Scripted `numbering set` keeps refusing
+changes to active drafts. A small private journal makes an interrupted
+numbering/draft update recoverable at the start of the next CLI command.
+Do not manually delete journal files in `.firmander/`.
 
 Without `--from`, `invoice new` first asks for a customer ID. If there are
 no customers, it tells you; if the entered customer is unknown it immediately
@@ -387,3 +473,19 @@ Press `Ctrl+C` while answering a question to cancel without a Python traceback
 as cancellation as well. When `init` reports an existing but unregistered
 `company.yaml`, choose **attach**, **edit**, or **cancel**; cancelling leaves
 all company data untouched.
+
+### Customer ID input (v0.1.0a16)
+
+At `invoice new` and `customer add`, customer IDs typed with uppercase letters
+or spaces are normalized **before** the rest of the form is asked:
+`Airvolute` → `airvolute`; `Airvolute SK` → `airvolute_sk`.
+The CLI shows the normalized ID and checks for an existing customer immediately.
+Identifiers still must start with an ASCII letter, be 2–64 characters and
+contain only lowercase ASCII letters, digits, `_` and `-` after normalization.
+Other punctuation is **not** silently removed. YAML/JSON invoice inputs and
+customer records use the same normalization. File paths and customer IDs are
+canonical; the display name (`name`) keeps its original spelling.
+
+If your terminal still asks `Description:` instead of `Description / service ID`,
+check `firmander --version` and `python -c "import firmander.cli.main; print(firmander.cli.main.__file__)"`.
+You may be launching an old source tree or environment.

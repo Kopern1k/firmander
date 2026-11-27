@@ -13,7 +13,8 @@ from .company import company_doc, lifecycle_doc
 from .customers import get_customer
 from .errors import FirmanderError
 from .invoice_models import InvoiceInput, InvoiceDraft, calculate
-from .numbering import next_number, read_issued, safe_number, series_for_year, numbering_state
+from .numbering import (next_number, read_issued, safe_number, series_for_year,
+                        numbering_state, _finish_pending_change_locked, recover_pending_numbering)
 from .storage import locked, read_yaml, write_yaml, sync_directory, write_bytes_atomic
 
 
@@ -84,6 +85,7 @@ def _validate_business(root: Path, invoice: InvoiceInput) -> tuple[dict, dict]:
 def new_draft(root: Path, doc: dict[str, Any]) -> dict[str, Any]:
     inp = _parse(InvoiceInput, doc)
     with locked(_lock(root)):
+        _finish_pending_change_locked(root)
         if _draft_path(root):
             raise FirmanderError("DRAFT_EXISTS", "An active draft already exists", 4)
         company, _ = _validate_business(root, inp)
@@ -106,6 +108,7 @@ def inspect_draft(root: Path) -> dict[str, Any]:
 def update_draft(root: Path, changes: dict[str, Any]) -> dict[str, Any]:
     """Replace user-editable fields only; no number or metadata changes."""
     with locked(_lock(root)):
+        _finish_pending_change_locked(root)
         old = current_draft(root)
         if any(item["invoice_number"] == old["invoice_number"] for item in read_issued(root)):
             raise FirmanderError("DRAFT_ALREADY_ISSUED", "Record was issued; run invoice issue to reconcile", 4)
@@ -126,6 +129,7 @@ def update_draft(root: Path, changes: dict[str, Any]) -> dict[str, Any]:
 
 def cancel_draft(root: Path) -> str:
     with locked(_lock(root)):
+        _finish_pending_change_locked(root)
         doc = current_draft(root)
         if any(item["invoice_number"] == doc["invoice_number"] for item in read_issued(root)):
             raise FirmanderError("DRAFT_ALREADY_ISSUED", "Record was issued; run invoice issue to reconcile", 4)
@@ -139,6 +143,7 @@ def cancel_draft(root: Path) -> str:
 def issue_draft(root: Path) -> dict[str, Any]:
     """Finalize locally; deliberately DOES NOT generate UBL/XML, PDF or send Peppol."""
     with locked(_lock(root)):
+        _finish_pending_change_locked(root)
         draft = current_draft(root)
         model = _parse(InvoiceDraft, draft)
         company, customer = _validate_business(root, model)
@@ -177,7 +182,7 @@ def issue_draft(root: Path) -> dict[str, Any]:
         expected, expected_seq, _ = next_number(root, company, model.year)
         if (fmt != model.number_format or model.invoice_number != expected
                 or model.sequence != expected_seq):
-            raise FirmanderError("NUMBER_STATE_CHANGED", "Invoice number is no longer current; cancel draft and retry", 4)
+            raise FirmanderError("NUMBER_STATE_CHANGED", "Provisional invoice number no longer matches the configured series; use invoice numbering setup/edit to review and confirm renumbering before issue", 4)
         # Minimal required issuer/recipient details before marking a local invoice issued.
         identity = company["company"]
         for label, party in (("issuer", identity), ("customer", customer)):
@@ -229,3 +234,32 @@ def list_issued(root: Path) -> list[dict[str, Any]]:
          "currency": doc["currency"]}
         for doc in sorted(entries, key=lambda d: (d["year"], d["sequence"]))
     ]
+
+
+def list_invoices(root: Path, status: str = "all") -> list[dict[str, Any]]:
+    """List local invoice records, including the active provisional draft.
+
+    Status is deliberately part of each result so JSON and human users can
+    distinguish a draft from an immutable issued invoice.
+    """
+    if status not in {"all", "draft", "issued"}:
+        raise FirmanderError("INVOICE_STATUS_INVALID", "Use all, draft or issued", 3)
+    result: list[dict[str, Any]] = []
+    if status in {"all", "draft"}:
+        path = _draft_path(root)
+        if path is not None:
+            draft = current_draft(root)
+            amounts = calculate(_parse(InvoiceDraft, draft))
+            result.append({
+                "status": "draft",
+                "invoice_number": draft["invoice_number"],
+                "issue_date": draft["issue_date"],
+                "customer_id": draft["customer_id"],
+                "total": amounts["total"],
+                "currency": draft["currency"],
+                "provisional": True,
+            })
+    if status in {"all", "issued"}:
+        result.extend({"status": "issued", **row, "provisional": False}
+                      for row in reversed(list_issued(root)))
+    return result

@@ -314,9 +314,12 @@ msgstr "Zrušiť koncept"
 msgid "Finalize invoice locally"
 msgstr "Lokálne vystaviť faktúru"
 
-
-msgid "A single registered company is used automatically; choose a default if you add more."
-msgstr "Ak je registrovaná iba jedna firma, použije sa automaticky; pri viacerých vyberte predvolenú."
+msgid ""
+"A single registered company is used automatically; choose a default if you add "
+"more."
+msgstr ""
+"Ak je registrovaná iba jedna firma, použije sa automaticky; pri viacerých vyberte "
+"predvolenú."
 
 msgid "Choose a default company (0 to cancel):"
 msgstr "Vyberte predvolenú firmu (0 pre zrušenie):"
@@ -449,3 +452,141 @@ msgstr "ID služby"
 
 msgid "Service description"
 msgstr "Popis služby"
+
+msgid "Customer ID normalized to:"
+msgstr "ID zákazníka bolo upravené na:"
+
+msgid "Customer IDs: uppercase becomes lowercase, spaces become '_' (2–64 characters)."
+msgstr "ID zákazníka: veľké písmená sa zmenia na malé, medzery na '_' (2 až 64 znakov)."
+
+msgid ""
+"Customer ID must start with a letter and contain 2–64 characters (a-z, 0-9, '_' or"
+" '-'); uppercase and spaces are normalized automatically"
+msgstr ""
+"ID zákazníka musí začínať písmenom a mať 2 až 64 znakov (a-z, 0-9, '_' alebo '-');"
+" veľké písmená a medzery sa upravia automaticky"
+
+msgid "Year to configure"
+msgstr "Rok, pre ktorý nastaviť číslovanie"
+
+msgid "Enter a year from 2000 to 2999."
+msgstr "Zadajte rok od 2000 do 2999."
+
+msgid "Select invoice number format:"
+msgstr "Vyberte formát čísla faktúry:"
+
+msgid "Current format"
+msgstr "Súčasný formát"
+
+msgid "Firmander format"
+msgstr "Štandard Firmanderu"
+
+msgid "Custom format"
+msgstr "Vlastný formát"
+
+msgid "Selection"
+msgstr "Výber"
+
+#, python-brace-format
+msgid "Use {YYYY} for the year and {NNNN} for the padded sequence."
+msgstr "Použite {YYYY} pre rok a {NNNN} pre štvormiestne poradové číslo."
+
+msgid "Number format"
+msgstr "Formát čísla"
+
+msgid "Choose 1, 2 or 3."
+msgstr "Vyberte 1, 2 alebo 3."
+
+msgid "Starting number = first invoice created by Firmander in that year."
+msgstr "Počiatočné číslo = prvé číslo faktúry vytvorenej Firmanderom v danom roku."
+
+msgid "Example: last invoice from old software ended in 42; enter 43."
+msgstr "Príklad: posledná faktúra v pôvodnom programe končila číslom 42; zadajte 43."
+
+msgid "Starting sequence number"
+msgstr "Počiatočné poradové číslo"
+
+msgid "Enter a positive sequence number."
+msgstr "Zadajte kladné poradové číslo."
+
+msgid "Current next invoice number"
+msgstr "Aktuálne nasledujúce číslo faktúry"
+
+msgid "Start a new sequence each calendar year?"
+msgstr "Začať každý kalendárny rok od nového číslovania?"
+
+msgid "Proposed next invoice number"
+msgstr "Navrhované nasledujúce číslo faktúry"
+
+msgid "Year"
+msgstr "Rok"
+
+msgid "Reset sequence each year"
+msgstr "Každý rok začať novú číselnú sériu"
+
+msgid "yes"
+msgstr "áno"
+
+msgid "no"
+msgstr "nie"
+
+msgid "Configuration file"
+msgstr "Konfiguračný súbor"
+
+msgid "No changes needed."
+msgstr "Nie je potrebné nič meniť."
+
+msgid "Save numbering changes?"
+msgstr "Uložiť zmeny číslovania?"
+
+msgid "No changes saved."
+msgstr "Zmeny sa neuložili."
+
+msgid "Numbering saved."
+msgstr "Číslovanie bolo uložené."
+
+msgid "Change invoice numbering?"
+msgstr "Zmeniť číslovanie faktúr?"
+
+msgid "To change numbering interactively: firmander invoice numbering setup"
+msgstr "Na interaktívnu úpravu číslovania použite: firmander invoice numbering setup"
+
+msgid "First invoice: current proposed number"
+msgstr "Prvá faktúra – navrhované číslo"
+
+msgid "Configure numbering for your first invoice?"
+msgstr "Nastaviť číslovanie pred prvou faktúrou?"
+
+msgid "Active draft provisional number will change"
+msgstr "Predbežné číslo rozpracovanej faktúry sa zmení"
+
+msgid "Accept draft renumbering?"
+msgstr "Súhlasíte s prečíslovaním konceptu?"
+
+
+msgid "An active draft already exists"
+msgstr "Existuje rozpracovaná faktúra"
+
+msgid "Use invoice list, invoice show, invoice edit or invoice cancel."
+msgstr "Použite invoice list, invoice show, invoice edit alebo invoice cancel."
+
+msgid "Customer"
+msgstr "Zákazník"
+
+msgid "Issue date"
+msgstr "Dátum vystavenia"
+
+msgid "Existing draft: [s]how, [e]dit, [i]ssue, [r]emove and start new, [c]ancel"
+msgstr "Existujúci koncept: [s] zobraziť, [e] upraviť, [i] vystaviť, [r] zrušiť a začať nový, [c] späť"
+
+msgid "Discard draft and start a new invoice"
+msgstr "Zrušiť koncept a začať novú faktúru"
+
+msgid "Draft cancelled. Starting a new invoice."
+msgstr "Koncept bol zrušený. Začína sa nová faktúra."
+
+msgid "Existing draft preserved. No new invoice created."
+msgstr "Existujúci koncept bol zachovaný. Nová faktúra nevznikla."
+
+msgid "Choose s, e, i, r or c."
+msgstr "Vyberte s, e, i, r alebo c."

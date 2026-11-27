@@ -51,7 +51,7 @@ Error exit status: `2` invalid usage/selection, `3` invalid data, `4` conflict, 
 
 `--format json` produces a stable schema of ASCII-English field names and values. Machine consumers should not parse localized human-readable output.
 
-**Not available:** `invoice new`, `invoice issue`, `invoice preview`, `peppol sync`, `accounting export`, `stats vat`. See roadmap in README.
+**Not available:** `invoice preview`, `peppol sync`, `accounting export`, `stats vat`. `invoice new` and `invoice issue` work for experimental local YAML only, not compliant PDF/UBL eFaktúra. See roadmap in README.
 
 If init identifies an active company, interactive mode asks: edit, archive/remove (renames the whole directory to `.del`), or cancel. If init finds a `.del` archive for that alias/path, it asks: attach/restore, create new, or cancel. `--non-interactive` rejects the ambiguity with `COMPANY_ARCHIVED`; use `--new` to create a fresh company while retaining the old `.del`, or `company restore` to recover it. When a previous `.del` exists, removing the fresh company cannot overwrite it without a separate explicit confirmation; scripted replacement requires BOTH `--yes --replace-archive`. This permanently deletes the old `.del` archive. `archived_companies` in global config retains original custom paths; the active `companies` list excludes archived entities. This is not an independent backup.
 
@@ -144,20 +144,30 @@ interactive prompt is interrupted.
 ## Invoice core (v0.1.0a11)
 
 ```
-firmander --company sro invoice numbering --year 2026 [--format json]
+firmander invoice numbering [--year 2026] [--format json]  # current year if omitted
+firmander invoice numbering 2026                        # CLI shorthand
+firmander invoice numbering set --year 2026 --number-format '2026/{NNNN}' --first-number 43
+firmander invoice numbering setup                       # interactive wizard (format + first number)
+firmander invoice numbering edit                        # $EDITOR + confirm renumber of active draft
+firmander info [--format json]                           # config paths + counts per year
+firmander --data-dir                                    # display selected path + usage, exit 2
 firmander --company sro invoice new [--from input.yaml|input.json|-]
 firmander --company sro invoice show [--format json]
 firmander --company sro invoice check [--format json]
 firmander --company sro invoice edit [--from input.yaml|input.json|-]
 firmander --company sro invoice cancel [--yes]
 firmander --company sro invoice issue [--yes] # LOCAL YAML ONLY
-firmander --company sro invoice list [--format json]
+firmander --company sro invoice list [--status all|draft|issued] [--format json]
 ```
 
 The number is provisional while in `draft`, final when `issue` succeeds.
 `invoice issue` creates a local record and explicitly DOES NOT create an
 UBL/Peppol document or send anything externally.
-Configure per-year numbering in `company.yaml`; see `DATA_MODEL.md`.
+Configure per-year numbering in `<company-data-dir>/company.yaml` under
+`invoicing.numbering`; see `DATA_MODEL.md`. The internal
+`numbering/issued.yaml` records issued sequences and must not be edited.
+`--data-dir PATH` is a per-command data-root selector, not a way to persist a
+new default. `company select` persists the default company.
 
 ## Interactive invoicing and reusable services (v0.1.0a14)
 
@@ -180,3 +190,43 @@ At the unit prompt, `?` shows typical units; other text is accepted.
 After each item, `[a]` adds, `[e]` edits, `[d]` deletes, `[f]` finishes.
 A review shows each net line amount and invoice totals before draft creation.
 Core checks still apply; this does **not** imply statutory VAT validation.
+
+## Customer ID normalisation (v0.1.0a15)
+
+The invoice wizard explains that capital letters become lowercase and whitespace
+becomes `_`. Conversion happens before looking up a customer, so `Airvolute`
+finds `airvolute.yaml`. Invalid IDs (path separators, unsupported punctuation,
+too-short or too-long IDs) are rejected before invoice dates/items are prompted.
+`customer add --id` and YAML/JSON `id` use the same canonicalization; all
+persisted IDs remain lowercase.
+
+## First-invoice numbering and draft changes (v0.1.0a18)
+
+In an interactive terminal, `invoice new` asks about numbering for the first
+invoice in a year without explicit configuration, after the issue date has
+been entered and before the items. Selecting the Firmander preset or your own
+format and the first sequence number is optional; the currently configured
+default can be retained. Piped/scripted inputs and `--from` remain free of
+surprise interactive questions.
+
+With an active draft, `invoice numbering setup` or `invoice numbering edit`
+shows both the old and proposed provisional number. `n` leaves config and
+draft unchanged. `y` authorizes moving the draft YAML filename and rewriting
+its provisional number; issuing then requires no further renumber approval.
+Previously issued numbers are immutable. A journal in `.firmander/` allows
+replay of an approved change after a failed/interrupted write. Scripted
+`invoice numbering set` does not renumber existing drafts automatically.
+
+## Draft discovery and new-invoice preflight (v0.1.0a19)
+
+`invoice list` includes the active draft by default (before issued invoices).
+Rows contain a stable `status` (`draft` or `issued`) and `provisional` flag.
+Filters `--status draft` and `--status issued` work with table and JSON output.
+
+`invoice new` checks for an active draft **before the customer prompt**.
+On finding one, it shows the invoice number, customer ID and issue date,
+then offers `[s]` show, `[e]` edit, `[i]` issue, `[r]` remove and start new
+(with separate explicit confirmation), or `[c]` cancel (default, no change).
+When called with `--from`, it aborts immediately with `DRAFT_EXISTS` and
+prints the active invoice number instead of displaying prompts.
+The one-active-draft-per-company limit remains in effect.

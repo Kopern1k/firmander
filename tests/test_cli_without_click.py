@@ -52,4 +52,4 @@ def test_version_reports_current_alpha(monkeypatch, capsys):
     from firmander.cli.main import main
     monkeypatch.setattr(sys, "argv", ["firmander", "--version"])
     main()
-    assert capsys.readouterr().out.strip() == "Firmander 0.1.0a14"
+    assert capsys.readouterr().out.strip() == "Firmander 0.1.0a20"

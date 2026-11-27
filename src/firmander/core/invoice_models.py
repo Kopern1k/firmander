@@ -8,7 +8,8 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from .models import StrictModel, _slug
+from .models import StrictModel
+from .customers import normalize_customer_id
 from .validation import date_iso
 
 _CENT = Decimal("0.01")
@@ -77,7 +78,7 @@ class InvoiceInput(StrictModel):
     @field_validator("customer_id")
     @classmethod
     def customer_slug(cls, value: str) -> str:
-        return _slug(value)
+        return normalize_customer_id(value)
 
     @field_validator("issue_date", "supply_date", "due_date", mode="before")
     @classmethod

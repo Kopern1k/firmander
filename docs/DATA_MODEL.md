@@ -302,3 +302,35 @@ retains its own editable `description`, `quantity`, `unit`, `unit_price`,
 `vat_rate`. This intentionally prevents later catalog changes affecting
 historical invoices. VAT rate is supplied by the user/template and is **not**
 legally checked for the service's tax classification.
+
+## Local diagnostics and numbering configuration (v0.1.0a16)
+
+`firmander info` prints the global XDG config path, default/selected company,
+its company YAML path, its data directory, and counts of **local issued YAML
+records** by issue year. The counts do not include prior invoices created in
+other software or invoices not imported into Firmander.
+
+`firmander invoice numbering` previews the next number using the current year;
+`invoice numbering --year 2026` previews a specific year. The shorthand
+`invoice numbering 2026` works with the installed CLI entrypoint.
+`invoice numbering set --year YEAR --number-format FORMAT --first-number N`
+updates only the chosen year's settings within `company.yaml`, with file
+locking and conflict checks. `invoice numbering edit` opens `company.yaml`
+in `$EDITOR` using validated, conflict-checked writes. The separate
+`numbering/issued.yaml` is generated state, **not** an input configuration.
+
+## Draft renumbering transaction (v0.1.0a18)
+
+A generated `drafts/<human-number>.draft.yaml` has a provisional number; a
+finalized issued invoice number is immutable. Numbering configuration is
+stored in `company.yaml` and issued high-water marks in `numbering/issued.yaml`.
+Only a user-confirmed interactive `numbering setup` / `numbering edit` can
+reassign a provisional draft number when changing the series. Both the
+filename and the `invoice_number`, `sequence` and `number_format` fields must
+change together. A private `.firmander/numbering-change.yaml` journal contains
+pre/post images and is replayed under the company lock if interrupted.
+The journal is **not** an invoice record and should not be edited manually.
+
+First-invoice onboarding recognizes year-specific configuration as an explicit
+user choice. An interactive fresh invoice asks about numbering before line
+items; external machine-readable `--from` inputs keep deterministic behavior.
